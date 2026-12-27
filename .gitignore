@@ -1,0 +1,17 @@
+# Rust build artifacts
+/target
+
+# Nix Flake build artifacts
+/result
+
+# Linux package files
+*.deb
+*.rpm
+
+# direnv state and local secrets (.env.example is committed)
+/.direnv
+/.env
+
+# Optional XDG sandbox pointed at by TERABOX_DEV_XDG_DIR
+/.devstore
+/.cache

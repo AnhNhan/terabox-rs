@@ -1,0 +1,431 @@
+stages: [check, build, release]
+
+# The image IS the floor: keep it equal to `rust-version` in Cargo.toml so CI proves the
+# version we actually claim to support, rather than a newer one that happens to build.
+# The floor is workspace-wide, not per-crate: terabox-ui is a member, and cargo will not compile
+# any package whose rust-version exceeds the toolchain, so no job here can run below the maximum.
+# When a dependency raises its own MSRV above the floor (1.91 is the lock's ceiling, set by the
+# renderer stack: blitz-*, stylo_taffy and accesskit_xplat; the CLI chain peaks lower, at 1.89 via
+# uuid from keyring -> secret-service -> zbus), pick deliberately: bump rust-version and this tag
+# together, or hold the floor and pin the dependency back with
+# `cargo update <name>@<ver> --precise <latest-that-supports-the-floor>`.
+default:
+  image: rust:1.91
+  interruptible: true
+
+check:
+  stage: check
+  variables:
+    CARGO_HOME: $CI_PROJECT_DIR/.cache/cargo
+  cache:
+    key:
+      files: [Cargo.lock]
+    paths: [.cache/cargo, target]
+  before_script:
+    # The job asks for its own tools rather than trusting the image: a shell
+    # executor ignores image:, and -slim/mirrored builds of rust ship without
+    # these components. No-op and fast when they are already present.
+    - rustup component add rustfmt clippy
+  script:
+    - cargo fmt --all -- --check
+    - cargo clippy --workspace --all-targets -- -D warnings
+    - cargo test --workspace
+
+# --- release binaries -------------------------------------------------------
+#
+# A tag pipeline builds one artefact set per platform into dist/ — a tarball
+# (zip on Windows) plus its .sha256 — and the `release` job at the end attaches
+# them all to a GitLab Release. Every build except macOS cross-compiles from
+# the linux image: Windows through cargo-xwin (Microsoft's own SDK, re-hosted
+# for a linux toolchain), aarch64 through Debian's cross toolchain, and musl
+# for a static linux binary that runs on any distro. macOS cannot be built
+# from linux — Apple's toolchain and licence both forbid it — so it runs on
+# GitLab's macOS fleet, which is Premium-tier: the job is allow_failure so a
+# release on a plan without those runners still ships the other four binaries.
+#
+# The builds run on the same rust:1.91 floor as `check`, with --locked: the
+# published binaries are proven against the MSRV and the exact Cargo.lock the
+# tag names, not whatever newer toolchain happens to be installed.
+
+# Shared by the four docker-runner builds. The cache key is per job so a musl
+# target dir and an msvc one never overwrite each other, and still keyed on
+# Cargo.lock so a dependency bump refetches deliberately.
+.release-base:
+  stage: build
+  rules:
+    - if: $CI_COMMIT_TAG
+  variables:
+    CARGO_HOME: $CI_PROJECT_DIR/.cache/cargo
+    # What a release archive carries, spelled exactly as the files are named on that platform, so
+    # the packaging scripts below need no per-OS renaming. The two deliverables are the CLI
+    # (`terabox`) and the desktop window (`terabox-ui`); a job that ships only one says so — see
+    # the static musl build, whose GUI could not load its own libraries at runtime.
+    BINARIES: terabox terabox-ui
+  # Declared here, on the base every build extends, NOT beside the packaging script below:
+  # `!reference [.package-tar, script]` copies only the script lines, never the sibling
+  # `artifacts:` key — so putting it there left every build producing dist/ that was never
+  # uploaded, and the release job downloaded nothing (live failure: `cat dist/*.sha256` →
+  # No such file). On the base, each build uploads its own dist/ for the release to collect.
+  artifacts:
+    expose_as: 'release binaries'
+    paths:
+      - dist/
+  cache:
+    key:
+      prefix: $CI_JOB_NAME
+      files: [Cargo.lock]
+    paths:
+      - .cache/cargo
+      - target
+
+# Packaging fragments, appended to a job's build script with !reference. $TARGET
+# is the job's own triple (or the universal label on macOS), so the artefact name
+# says exactly what is inside it, and $BINARIES is the list of files that go in —
+# deliberately unquoted, since it is a word list, and every name comes from the job
+# that set it. The matching `artifacts:` lives on .release-base
+# (and inline on the macOS job) — a !reference to these scripts does not carry it.
+.package-tar:
+  script:
+    - mkdir -p dist
+    - tar -czf "dist/terabox-$CI_COMMIT_TAG-$TARGET.tar.gz" -C "target/$TARGET/release" $BINARIES
+    - (cd dist && sha256sum "terabox-$CI_COMMIT_TAG-$TARGET.tar.gz" > "terabox-$CI_COMMIT_TAG-$TARGET.tar.gz.sha256")
+
+.package-zip:
+  script:
+    - mkdir -p dist
+    - (cd "target/$TARGET/release" && zip -q -9 "$CI_PROJECT_DIR/dist/terabox-$CI_COMMIT_TAG-$TARGET.zip" $BINARIES)
+    - (cd dist && sha256sum "terabox-$CI_COMMIT_TAG-$TARGET.zip" > "terabox-$CI_COMMIT_TAG-$TARGET.zip.sha256")
+
+# Native Linux packages (.deb and .rpm) built from the already-compiled release binaries via nfpm
+# (zero external packaging dependencies, so cross-arch arm64/aarch64 packages build cleanly on the
+# x86_64 runner without rpmbuild or dpkg-shlibdeps). Requires DEB_ARCH (amd64/arm64) and RPM_ARCH
+# (x86_64/aarch64) on the calling job.
+.package-linux-pkgs:
+  script:
+    - cd "$CI_PROJECT_DIR"
+    - mkdir -p dist target/pkg .cache/nfpm
+    - |
+      NFPM_VERSION="2.48.0"
+      if [ ! -x .cache/nfpm/nfpm ]; then
+        curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" \
+          | tar -xz -C .cache/nfpm nfpm
+      fi
+    - cp "target/$TARGET/release/terabox" "target/$TARGET/release/terabox-ui" target/pkg/
+    - VERSION="${CI_COMMIT_TAG#v}" NFPM_ARCH="$DEB_ARCH" .cache/nfpm/nfpm package --config packaging/nfpm.yaml --packager deb --target "dist/terabox-$CI_COMMIT_TAG-$DEB_ARCH.deb"
+    - VERSION="${CI_COMMIT_TAG#v}" NFPM_ARCH="$DEB_ARCH" .cache/nfpm/nfpm package --config packaging/nfpm.yaml --packager rpm --target "dist/terabox-$CI_COMMIT_TAG-$RPM_ARCH.rpm"
+    - (cd dist && sha256sum "terabox-$CI_COMMIT_TAG-$DEB_ARCH.deb" > "terabox-$CI_COMMIT_TAG-$DEB_ARCH.deb.sha256" && sha256sum "terabox-$CI_COMMIT_TAG-$RPM_ARCH.rpm" > "terabox-$CI_COMMIT_TAG-$RPM_ARCH.rpm.sha256")
+
+release-linux-x86_64:
+  extends: .release-base
+  image: rust:1.91-bookworm
+  variables:
+    TARGET: x86_64-unknown-linux-gnu
+    DEB_ARCH: amd64
+    RPM_ARCH: x86_64
+  script:
+    - cargo build --release --locked --target "$TARGET"
+    - !reference [.package-tar, script]
+    - !reference [.package-linux-pkgs, script]
+    - mkdir -p dist/node
+    - cp "target/$TARGET/release/libterabox_node.so" "dist/node/terabox-node.linux-x64-gnu.node"
+
+# Static binary: one file that runs on any distro, for installs without a
+# package manager to lean on. It carries the CLI alone — `-p terabox`, not the workspace —
+# because the headless artifact is specified to hold no GUI toolkit, and a fully static link
+# could not run one anyway: musl's static libc ships dlopen as an always-fail stub, so a static
+# terabox-ui could never load what it dlopens at runtime (libwayland and libX11 through winit,
+# EGL, libfontconfig through fontique) even if it built.
+release-linux-x86_64-musl:
+  extends: .release-base
+  variables:
+    TARGET: x86_64-unknown-linux-musl
+    # CLI only, because that is all this target can deliver — see the job comment.
+    BINARIES: terabox
+  before_script:
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends musl-tools
+    - rustup target add "$TARGET"
+  script:
+    # The GUI stack is what needs a target sysroot: yeslogic-fontconfig-sys asks pkg-config for
+    # the target's fontconfig and panics when it has none. With terabox-ui out of the build there
+    # is no pkg-config user left — the CLI's graph has none. RUST_FONTCONFIG_DLOPEN=1 is not the
+    # shortcut it looks like: fontique gates its FFI on its own `fontconfig-dlopen` feature, and
+    # the sys crate and that feature have to agree, so the env var alone leaves the binary calling
+    # symbols nothing provided.
+    - cargo build --release --locked --target "$TARGET" -p terabox
+    - !reference [.package-tar, script]
+
+release-linux-aarch64:
+  extends: .release-base
+  image: rust:1.91-bookworm
+  variables:
+    TARGET: aarch64-unknown-linux-gnu
+    DEB_ARCH: arm64
+    RPM_ARCH: aarch64
+    # The cross linker for both the final link and the C shims in the
+    # dependency tree (ring's asm, via the cc crate's own target probing).
+    CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+    # yeslogic-fontconfig-sys (terabox-ui -> dioxus-native -> parley -> fontique) asks pkg-config
+    # for the target's fontconfig, and refuses to answer at all when target != host (live CI
+    # failure: "pkg-config has not been configured to support cross-compilation"). ALLOW_CROSS lets
+    # the probe run; LIBDIR REPLACES the default search path — so the host's amd64 fontconfig.pc,
+    # which would hand cargo an x86_64 -L/-l and fail the link with "file in wrong format", cannot
+    # be found even by accident — and lists the arm64 multiarch dir first, then the
+    # architecture-neutral one: freetype2.pc requires bzip2, whose .pc lives only in
+    # /usr/share/pkgconfig, so a LIBDIR of the multiarch dir alone fails the probe outright
+    # (measured in rust:1.91, the image this job runs).
+    PKG_CONFIG_ALLOW_CROSS: "1"
+    PKG_CONFIG_LIBDIR: /usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+  before_script:
+    # The cross gcc alone ships no target headers: ring's build script then picks up the host
+    # /usr/include/stdint.h and dies on bits/libc-header-start.h (live CI failure). The arm64 libc
+    # development package supplies /usr/aarch64-linux-gnu/include, which the cross compiler searches.
+    #
+    # arm64 fontconfig has to come from the multiarch archive instead: Debian builds no
+    # libfontconfig1-dev-arm64-cross, so arm64 becomes a second installable architecture and its dev
+    # package lands the .pc and the .so in /usr/lib/aarch64-linux-gnu, where PKG_CONFIG_LIBDIR above
+    # looks. Its runtime dependencies install alongside as :arm64; the few Multi-Arch: foreign ones
+    # (fontconfig-config, pkg-config) are satisfied from the host, as they must be.
+    # The image's deb822 sources can pin the host architecture, and then apt never fetches the
+    # arm64 indices — widen the line first, and stay silent when the file is absent or unpinned.
+    - |
+      if [ -f /etc/apt/sources.list.d/debian.sources ]; then
+        sed -ri 's/^Architectures: (.*)$/Architectures: \1 arm64/' /etc/apt/sources.list.d/debian.sources
+      fi
+      dpkg --add-architecture arm64
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross libfontconfig1-dev:arm64
+    - rustup target add "$TARGET"
+  script:
+    - cargo build --release --locked --target "$TARGET"
+    - !reference [.package-tar, script]
+    - !reference [.package-linux-pkgs, script]
+    - mkdir -p dist/node
+    - cp "target/$TARGET/release/libterabox_node.so" "dist/node/terabox-node.linux-arm64-gnu.node"
+
+# Dynamic musl Node-API addons (x64 and arm64) for Alpine Linux. Unlike the static musl CLI, a
+# Node.js `.node` addon is a shared library (`cdylib`) dlopen'd by Alpine's Node runtime, so it
+# must link dynamically against musl (`-C target-feature=-crt-static`). cargo-zigbuild supplies
+# both x86_64-linux-musl and aarch64-linux-musl dynamic sysroots on the exact rust:1.91 floor.
+release-node-linux-musl:
+  extends: .release-base
+  image: rust:1.91-bookworm
+  variables:
+    RUSTFLAGS: "-C target-feature=-crt-static"
+    ZIG_VERSION: "0.14.0"
+  cache:
+    key:
+      prefix: $CI_JOB_NAME
+      files: [Cargo.lock]
+    paths:
+      - .cache/cargo
+      - .cache/zig
+      - target
+  before_script:
+    - export PATH="$CARGO_HOME/bin:$CI_PROJECT_DIR/.cache/zig/zig-linux-x86_64-$ZIG_VERSION:$PATH"
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends xz-utils
+    - |
+      if [ ! -x ".cache/zig/zig-linux-x86_64-$ZIG_VERSION/zig" ]; then
+        mkdir -p .cache/zig
+        curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-linux-x86_64-${ZIG_VERSION}.tar.xz" \
+          | tar -xJ -C .cache/zig
+      fi
+    - rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+    - command -v cargo-zigbuild >/dev/null || cargo install cargo-zigbuild --locked
+  script:
+    - export PATH="$CARGO_HOME/bin:$CI_PROJECT_DIR/.cache/zig/zig-linux-x86_64-$ZIG_VERSION:$PATH"
+    - cargo zigbuild --release --locked --target x86_64-unknown-linux-musl -p terabox-node
+    - cargo zigbuild --release --locked --target aarch64-unknown-linux-musl -p terabox-node
+    - mkdir -p dist/node
+    - cp target/x86_64-unknown-linux-musl/release/libterabox_node.so dist/node/terabox-node.linux-x64-musl.node
+    - cp target/aarch64-unknown-linux-musl/release/libterabox_node.so dist/node/terabox-node.linux-arm64-musl.node
+
+# MSVC-targeted Windows binary, cross-built on linux. cargo-xwin fetches the
+# Microsoft SDK into XWIN_CACHE_DIR (cached like the crates), and needs clang's
+# lld-link to do the final link. The install itself is cached in CARGO_HOME, so
+# only a Cargo.lock bump pays for recompiling it.
+release-windows-x86_64:
+  extends: .release-base
+  variables:
+    TARGET: x86_64-pc-windows-msvc
+    BINARIES: terabox.exe terabox-ui.exe
+    XWIN_CACHE_DIR: $CI_PROJECT_DIR/.cache/xwin
+    XWIN_ACCEPT_EULA: "1"
+  cache:
+    key:
+      prefix: $CI_JOB_NAME
+      files: [Cargo.lock]
+    paths:
+      - .cache/cargo
+      - .cache/xwin
+      - target
+  before_script:
+    # cargo-xwin installs into $CARGO_HOME/bin, which the image's PATH does not
+    # know about once CARGO_HOME points into the project cache.
+    - export PATH="$CARGO_HOME/bin:$PATH"
+    - apt-get update -qq && apt-get install -y -qq --no-install-recommends clang lld llvm zip
+    - rustup target add "$TARGET"
+    - command -v cargo-xwin >/dev/null || cargo install cargo-xwin --locked
+  script:
+    - cargo xwin build --release --locked --target "$TARGET"
+    - !reference [.package-zip, script]
+    - mkdir -p dist/node
+    - cp "target/$TARGET/release/terabox_node.dll" "dist/node/terabox-node.win32-x64-msvc.node"
+
+# One binary for both Apple architectures, lipo'd together, built on a native
+# macOS runner at the same MSRV floor. macOS cannot be cross-built from linux —
+# Apple's toolchain and licence both forbid it — so this needs a real Mac:
+# GitLab's hosted fleet (tag saas-macos-medium-m1, Premium-tier) or your own Mac
+# registered as a runner with that tag.
+#
+# OPT-IN: the job is only created when MACOS_RUNNER is set (Settings → CI/CD →
+# Variables, e.g. "true"), because allow_failure alone does NOT save a release
+# here — a job with no matching runner sits pending forever and holds the whole
+# build stage, blocking `release`. Gating on the variable means a plan without a
+# Mac simply never schedules this job and ships the other four binaries at once;
+# set the variable once a Mac runner exists and it joins the release.
+# Shell executor, so no docker cache — rustup reinstalls per run, which is the
+# price of the only platform that cannot be cross-built from the linux image.
+release-macos-universal:
+  stage: build
+  tags:
+    - saas-macos-medium-m1
+  rules:
+    - if: '$CI_COMMIT_TAG && $MACOS_RUNNER'
+  allow_failure: true
+  variables:
+    TARGET: apple-darwin-universal
+    BINARIES: terabox terabox-ui
+  artifacts:
+    expose_as: 'release binaries'
+    paths:
+      - dist/
+  # Packaging is inlined rather than !reference'd from .package-tar: macOS ships
+  # `shasum`, not `sha256sum`, and the checksum line is the only difference. Its
+  # output format (hash, two spaces, name) is identical, so SHA256SUMS.txt stays uniform.
+  script:
+    - curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.91 --profile minimal
+    - . "$HOME/.cargo/env"
+    - rustup target add x86_64-apple-darwin
+    - cargo build --release --locked --target aarch64-apple-darwin
+    - cargo build --release --locked --target x86_64-apple-darwin
+    - mkdir -p "target/$TARGET/release" dist
+    - lipo -create -output "target/$TARGET/release/terabox" "target/aarch64-apple-darwin/release/terabox" "target/x86_64-apple-darwin/release/terabox"
+    - lipo -create -output "target/$TARGET/release/terabox-ui" "target/aarch64-apple-darwin/release/terabox-ui" "target/x86_64-apple-darwin/release/terabox-ui"
+    - tar -czf "dist/terabox-$CI_COMMIT_TAG-$TARGET.tar.gz" -C "target/$TARGET/release" $BINARIES
+    - cd dist && shasum -a 256 "terabox-$CI_COMMIT_TAG-$TARGET.tar.gz" > "terabox-$CI_COMMIT_TAG-$TARGET.tar.gz.sha256"
+
+# The release itself. Stage order runs this after every build job, and with no
+# `needs:` it inherits all of their dist/ artefacts: the per-file .sha256s are
+# concatenated into one SHA256SUMS.txt, inlined into the release notes, and
+# everything is attached as asset links through the jobs' permanent artefact
+# URLs. The macOS job is opt-in (MACOS_RUNNER), so on a plan without a Mac it is
+# never scheduled and cannot hold this stage; its asset link then 404s and the
+# notes simply list no macOS checksum.
+release:
+  stage: release
+  image: registry.gitlab.com/gitlab-org/release-cli:latest
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    # Fail loudly and specifically if no build handed us anything, rather than the opaque
+    # `cat: can't open 'dist/*.sha256'` this job used to die on when artifacts were missing.
+    - |
+      if ! ls dist/*.sha256 >/dev/null 2>&1; then
+        echo "error: no build artifacts arrived in dist/ — check that the release-* build jobs succeeded and uploaded their dist/ artifacts" >&2
+        exit 1
+      fi
+    - cat dist/*.sha256 > SHA256SUMS.txt
+    - |
+      {
+        echo "terabox $CI_COMMIT_TAG — native client for TeraBox."
+        echo
+        echo "Each archive (and each .deb / .rpm package) holds the CLI (terabox) and the desktop window (terabox-ui); the static musl archive carries the CLI alone, because a fully static binary cannot load the libraries the window needs at runtime."
+        echo "The CLI is self-contained. The glibc window is not: it links libfontconfig and loads wayland, X11, xkbcommon and the Vulkan loader at runtime, so it expects a Freedesktop-style system. On NixOS or Guix, install it from the flake instead — `nix profile install git+https://gitlab.com/terabox-rs/terabox-rs#terabox-ui` — which wraps the binary with exactly those libraries."
+        echo "Linux x86_64 ships glibc and static-musl builds. macOS (universal) is included only when a Mac runner built it — see SHA256SUMS.txt for what this release actually carries."
+        echo
+        echo '```'
+        cat SHA256SUMS.txt
+        echo '```'
+      } > RELEASE_NOTES.md
+  artifacts:
+    expose_as: 'release manifest'
+    paths:
+      - SHA256SUMS.txt
+      - RELEASE_NOTES.md
+  release:
+    tag_name: $CI_COMMIT_TAG
+    name: 'terabox $CI_COMMIT_TAG'
+    description: RELEASE_NOTES.md
+    assets:
+      links:
+        - name: 'terabox-$CI_COMMIT_TAG-x86_64-unknown-linux-gnu.tar.gz'
+          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/file/dist/terabox-$CI_COMMIT_TAG-x86_64-unknown-linux-gnu.tar.gz?job=release-linux-x86_64'
+          link_type: 'package'
+        - name: 'terabox-$CI_COMMIT_TAG-amd64.deb'
+          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/file/dist/terabox-$CI_COMMIT_TAG-amd64.deb?job=release-linux-x86_64'
+          link_type: 'package'
+        - name: 'terabox-$CI_COMMIT_TAG-x86_64.rpm'
+          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/file/dist/terabox-$CI_COMMIT_TAG-x86_64.rpm?job=release-linux-x86_64'
+          link_type: 'package'
+        - name: 'terabox-$CI_COMMIT_TAG-x86_64-unknown-linux-musl.tar.gz'
+          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/file/dist/terabox-$CI_COMMIT_TAG-x86_64-unknown-linux-musl.tar.gz?job=release-linux-x86_64-musl'
+          link_type: 'package'
+        - name: 'terabox-$CI_COMMIT_TAG-aarch64-unknown-linux-gnu.tar.gz'
+          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/file/dist/terabox-$CI_COMMIT_TAG-aarch64-unknown-linux-gnu.tar.gz?job=release-linux-aarch64'
+          link_type: 'package'
+        - name: 'terabox-$CI_COMMIT_TAG-arm64.deb'
+          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/file/dist/terabox-$CI_COMMIT_TAG-arm64.deb?job=release-linux-aarch64'
+          link_type: 'package'
+        - name: 'terabox-$CI_COMMIT_TAG-aarch64.rpm'
+          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/file/dist/terabox-$CI_COMMIT_TAG-aarch64.rpm?job=release-linux-aarch64'
+          link_type: 'package'
+        - name: 'terabox-$CI_COMMIT_TAG-x86_64-pc-windows-msvc.zip'
+          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/file/dist/terabox-$CI_COMMIT_TAG-x86_64-pc-windows-msvc.zip?job=release-windows-x86_64'
+          link_type: 'package'
+        - name: 'terabox-$CI_COMMIT_TAG-apple-darwin-universal.tar.gz'
+          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/file/dist/terabox-$CI_COMMIT_TAG-apple-darwin-universal.tar.gz?job=release-macos-universal'
+          link_type: 'package'
+        - name: 'SHA256SUMS.txt'
+          url: '$CI_PROJECT_URL/-/jobs/artifacts/$CI_COMMIT_TAG/file/SHA256SUMS.txt?job=release'
+          link_type: 'other'
+
+# Publish @terabox-rs/terabox-node and its per-platform optional packages (Debian/glibc x64 &
+# arm64, musl x64 & arm64, Windows x64) to this project's GitLab npm registry using CI_JOB_TOKEN.
+publish-node:
+  stage: release
+  image: node:22-alpine
+  rules:
+    - if: $CI_COMMIT_TAG
+  script:
+    - VERSION="${CI_COMMIT_TAG#v}"
+    - |
+      cat > .npmrc <<EOF
+      @terabox-rs:registry=${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/npm/
+      //${CI_SERVER_HOST}/api/v4/projects/${CI_PROJECT_ID}/packages/npm/:_authToken=${CI_JOB_TOKEN}
+      EOF
+    - mkdir -p target/npm-stage
+    - |
+      for key in linux-x64-gnu linux-arm64-gnu linux-x64-musl linux-arm64-musl win32-x64-msvc; do
+        bin="dist/node/terabox-node.${key}.node"
+        if [ -f "$bin" ]; then
+          out="target/npm-stage/${key}"
+          node crates/terabox-node/scripts/stage-platform-pkg.mjs "$key" "$bin" "$out" "$VERSION"
+          cp .npmrc "$out/.npmrc"
+          (cd "$out" && npm publish)
+        else
+          echo "warning: missing $bin, skipping platform package ${key}" >&2
+        fi
+      done
+    - |
+      node -e '
+        const fs = require("node:fs");
+        const p = "crates/terabox-node/package.json";
+        const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+        pkg.version = process.argv[1];
+        for (const k of Object.keys(pkg.optionalDependencies || {})) {
+          pkg.optionalDependencies[k] = process.argv[1];
+        }
+        fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
+      ' "$VERSION"
+    - cp .npmrc crates/terabox-node/.npmrc
+    - (cd crates/terabox-node && npm publish)
