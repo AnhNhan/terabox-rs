@@ -230,10 +230,15 @@ jobs:
       - node-linux-musl
       - windows-x86_64
       - macos-universal
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && always() && !cancelled()
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+      # macOS is best-effort: a Mac runner may be unavailable (the job can be cancelled while
+      # queued). Ship the five core platforms regardless, and include macOS when it built.
+      - name: Require the core builds
+        if: ${{ needs.linux-x86_64-gnu.result != 'success' || needs.linux-x86_64-musl.result != 'success' || needs.linux-aarch64-gnu.result != 'success' || needs.node-linux-musl.result != 'success' || needs.windows-x86_64.result != 'success' }}
+        run: echo "a core platform build did not succeed — refusing to release" >&2; exit 1
       - uses: actions/download-artifact@v5
         with:
           pattern: release-*
@@ -251,6 +256,7 @@ jobs:
             echo
             echo "Each archive (and each .deb / .rpm package) holds the CLI (terabox) and the desktop window (terabox-ui); the static musl archive carries the CLI alone, because a fully static binary cannot load the libraries the window needs at runtime."
             echo "The CLI is self-contained. The glibc window is not: it links libfontconfig and loads wayland, X11, xkbcommon and the Vulkan loader at runtime, so it expects a Freedesktop-style system. On NixOS or Guix, install it from the flake instead — \`nix profile install git+https://github.com/AnhNhan/terabox-rs#terabox-ui\` — which wraps the binary with exactly those libraries."
+            echo "macOS universal (x86_64 + aarch64) is included when its build succeeded; SHA256SUMS.txt lists what this release actually carries."
             echo
             echo '```'
             cat SHA256SUMS.txt
