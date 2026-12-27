@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Tera RS
+GenericName=Cloud storage client
+Comment=Browse, upload and download TeraBox files without the Electron client
+Exec=terabox-ui %U
+Icon=terabox-ui
+Categories=Network;FileTransfer;
+MimeType=x-scheme-handler/terabox;
+Keywords=cloud;drive;download;share;upload;
+StartupNotify=true
+StartupWMClass=terabox-ui

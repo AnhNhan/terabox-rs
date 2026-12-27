@@ -1,0 +1,94 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/terabox-core",
+    "crates/terabox",
+    "crates/terabox-ui",
+    "crates/terabox-node",
+]
+
+[workspace.package]
+version = "0.10.2"
+edition = "2024"
+# One floor for the whole workspace: 1.91 is the highest rust-version in the lock, declared by the
+# renderer stack (blitz-* 0.3.0-beta.4, stylo_taffy, accesskit_xplat). terabox-ui is a workspace
+# member, so cargo will not compile any whole-workspace command below 1.91. See architecture.md.
+rust-version = "1.91"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/AnhNhan/terabox-rs"
+
+[workspace.dependencies]
+terabox-core = { path = "crates/terabox-core", version = "0.10.2" }
+tokio = { version = "1", default-features = false, features = ["macros", "rt-multi-thread"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "cookies"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+clap = { version = "4", features = ["derive", "env"] }
+clap_complete = "4"
+# The MCP face. Defaults carry server + macros + schemars + transport-async-rw; transport-io adds
+# the stdio transport `terabox mcp serve` runs on. The optional reqwest 0.13 / HTTP transports stay
+# off, so the workspace keeps its single reqwest 0.12 + rustls stack and the musl artifact gains no
+# system library. MSRV 1.88 sits under the workspace's 1.91 floor.
+rmcp = { version = "3", features = ["transport-io"] }
+keyring = "4"
+dirs = "6"
+toml = "0.9"
+url = "2"
+sha2 = "0.10"
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+zeroize = { version = "1", features = ["derive"] }
+indicatif = "0.18"
+# The desktop face. Pinned to the exact alpha the project chose; hot-reload is off because the
+# app is built with plain cargo, not `dx serve`. `net` is off and `data-uri` is on: blitz-net
+# would drag native-tls/OpenSSL into a rustls-only project, and the only subresources this
+# app loads (bundled fonts, captcha images) are data URIs. The tokio runtime is the app's own.
+dioxus-native = { version = "=0.8.0-alpha.3", default-features = false, features = [
+    "accessibility",
+    "data-uri",
+    "html",
+    "svg",
+    "system-fonts",
+    "clipboard",
+    "file-dialog",
+    "vello-hybrid",
+    "woff",
+    "text-transform-icu",
+    "apple-font-embolden",
+    "prelude",
+    "scrollbars",
+] }
+rfd = { version = "0.17", default-features = false, features = ["xdg-portal"] }
+arboard = { version = "3.4", default-features = false, features = ["wayland-data-control"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+
+# Debug builds must not run the renderer unoptimized. Almost all of a frame's cost lives in
+# dependencies the app never edits — blitz-dom's restyle/layout/paint passes, stylo's property
+# machinery, vello and wgpu — and at `opt-level = 0` that code is ~20x larger and far slower:
+# the `blitz_dom` rlib alone measured 409 MB in debug against 17 MB in release, and blitz's own
+# `#[cfg(debug_assertions)]` layout-consistency scan runs a full tree walk every resolve pass.
+# Dependencies are not rebuilt when only `crates/` changes, so this pays for itself: one dep
+# rebuild up front, then the same fast edit-and-run, with the GUI responsive while debugging.
+# Workspace members stay at 1 with line tables only, so own-code still steps in a debugger and
+# the debug binary is not 812 MB. `split-debuginfo` is deliberately absent — unstable on Linux,
+# and `line-tables-only` already removes what it would have split out.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+# blitz-dom 0.3.0-beta.4 disagrees with the pinned dioxus-native about nodes that were just
+# dropped: it panics hit-testing them (a folder listing mounting under the pointer), and its flush
+# indexes the slab for every title, stylesheet and form control the batch deallocated. The vendor is
+# the pinned release plus the three targeted fixes vendor/README.md lists — removal condition there.
+[patch.crates-io]
+blitz-dom = { path = "vendor/blitz-dom" }

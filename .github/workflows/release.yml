@@ -1,0 +1,320 @@
+name: release
+
+# A tag pipeline builds one artefact set per platform into dist/ and the `release` job attaches
+# them all to a GitHub Release with a combined SHA256SUMS.txt. Every build except macOS runs in the
+# rust:1.91-bookworm container — the same MSRV floor and Debian environment the builds were proven
+# on — and cross-compiles from linux: Windows through cargo-xwin, aarch64 through Debian's cross
+# toolchain, musl for a static CLI, and zigbuild for the dynamic musl Node addons. macOS builds on a
+# GitHub Mac runner (Apple's toolchain/licence forbid cross-building it from linux).
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  NFPM_VERSION: "2.48.0"
+
+jobs:
+  linux-x86_64-gnu:
+    runs-on: ubuntu-latest
+    container: rust:1.91-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-x86_64-gnu
+      - name: Build
+        run: cargo build --release --locked --target x86_64-unknown-linux-gnu
+      - name: Package
+        env:
+          TARGET: x86_64-unknown-linux-gnu
+          TAG: ${{ github.ref_name }}
+          BINARIES: terabox terabox-ui
+          DEB_ARCH: amd64
+          RPM_ARCH: x86_64
+        run: bash packaging/package-release.sh
+      - name: Node addon
+        run: |
+          mkdir -p dist/node
+          cp target/x86_64-unknown-linux-gnu/release/libterabox_node.so dist/node/terabox-node.linux-x64-gnu.node
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x86_64-gnu
+          path: dist/
+          if-no-files-found: error
+
+  linux-x86_64-musl:
+    runs-on: ubuntu-latest
+    container: rust:1.91-bookworm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-x86_64-musl
+      - name: Install musl tools
+        run: apt-get update -qq && apt-get install -y -qq --no-install-recommends musl-tools
+      - run: rustup target add x86_64-unknown-linux-musl
+      # CLI only (-p terabox): a fully static link ships dlopen as an always-fail stub, so a static
+      # terabox-ui could never load the libraries it needs at runtime. With the GUI out of the build
+      # there is no pkg-config user left, so no target sysroot is required.
+      - name: Build
+        run: cargo build --release --locked --target x86_64-unknown-linux-musl -p terabox
+      - name: Package
+        env:
+          TARGET: x86_64-unknown-linux-musl
+          TAG: ${{ github.ref_name }}
+          BINARIES: terabox
+        run: bash packaging/package-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-x86_64-musl
+          path: dist/
+          if-no-files-found: error
+
+  linux-aarch64-gnu:
+    runs-on: ubuntu-latest
+    container: rust:1.91-bookworm
+    env:
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+      PKG_CONFIG_ALLOW_CROSS: "1"
+      PKG_CONFIG_LIBDIR: /usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-aarch64-gnu
+      - name: Install cross toolchain + arm64 fontconfig
+        run: |
+          if [ -f /etc/apt/sources.list.d/debian.sources ]; then
+            sed -ri 's/^Architectures: (.*)$/Architectures: \1 arm64/' /etc/apt/sources.list.d/debian.sources
+          fi
+          dpkg --add-architecture arm64
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends gcc-aarch64-linux-gnu libc6-dev-arm64-cross libfontconfig1-dev:arm64
+      - run: rustup target add aarch64-unknown-linux-gnu
+      - name: Build
+        run: cargo build --release --locked --target aarch64-unknown-linux-gnu
+      - name: Package
+        env:
+          TARGET: aarch64-unknown-linux-gnu
+          TAG: ${{ github.ref_name }}
+          BINARIES: terabox terabox-ui
+          DEB_ARCH: arm64
+          RPM_ARCH: aarch64
+        run: bash packaging/package-release.sh
+      - name: Node addon
+        run: |
+          mkdir -p dist/node
+          cp target/aarch64-unknown-linux-gnu/release/libterabox_node.so dist/node/terabox-node.linux-arm64-gnu.node
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-linux-aarch64-gnu
+          path: dist/
+          if-no-files-found: error
+
+  node-linux-musl:
+    runs-on: ubuntu-latest
+    container: rust:1.91-bookworm
+    env:
+      RUSTFLAGS: -C target-feature=-crt-static
+      ZIG_VERSION: "0.14.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: node-linux-musl
+      - name: Install zig + cargo-zigbuild
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends xz-utils
+          mkdir -p .cache/zig
+          if [ ! -x ".cache/zig/zig-linux-x86_64-$ZIG_VERSION/zig" ]; then
+            curl -fsSL "https://ziglang.org/download/${ZIG_VERSION}/zig-linux-x86_64-${ZIG_VERSION}.tar.xz" | tar -xJ -C .cache/zig
+          fi
+          echo "$PWD/.cache/zig/zig-linux-x86_64-$ZIG_VERSION" >> "$GITHUB_PATH"
+          command -v cargo-zigbuild >/dev/null || cargo install cargo-zigbuild --locked
+      - run: rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+      # A Node .node addon is a cdylib dlopen'd by Alpine's Node, so it links dynamically against
+      # musl (-C target-feature=-crt-static), unlike the static musl CLI.
+      - name: Build
+        run: |
+          cargo zigbuild --release --locked --target x86_64-unknown-linux-musl -p terabox-node
+          cargo zigbuild --release --locked --target aarch64-unknown-linux-musl -p terabox-node
+      - name: Stage addons
+        run: |
+          mkdir -p dist/node
+          cp target/x86_64-unknown-linux-musl/release/libterabox_node.so dist/node/terabox-node.linux-x64-musl.node
+          cp target/aarch64-unknown-linux-musl/release/libterabox_node.so dist/node/terabox-node.linux-arm64-musl.node
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-node-linux-musl
+          path: dist/
+          if-no-files-found: error
+
+  windows-x86_64:
+    runs-on: ubuntu-latest
+    container: rust:1.91-bookworm
+    env:
+      XWIN_CACHE_DIR: ${{ github.workspace }}/.cache/xwin
+      XWIN_ACCEPT_EULA: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: windows-x86_64
+      - name: Install clang/lld + cargo-xwin
+        run: |
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends clang lld llvm zip
+          command -v cargo-xwin >/dev/null || cargo install cargo-xwin --locked
+      - run: rustup target add x86_64-pc-windows-msvc
+      - name: Build
+        run: cargo xwin build --release --locked --target x86_64-pc-windows-msvc
+      - name: Package
+        env:
+          TARGET: x86_64-pc-windows-msvc
+          TAG: ${{ github.ref_name }}
+          BINARIES: terabox.exe terabox-ui.exe
+          FORMAT: zip
+        run: bash packaging/package-release.sh
+      - name: Node addon
+        run: |
+          mkdir -p dist/node
+          cp target/x86_64-pc-windows-msvc/release/terabox_node.dll dist/node/terabox-node.win32-x64-msvc.node
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows-x86_64
+          path: dist/
+          if-no-files-found: error
+
+  macos-universal:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.91
+        with:
+          targets: x86_64-apple-darwin,aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: macos-universal
+      - name: Build both architectures
+        run: |
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+      - name: lipo universal
+        run: |
+          mkdir -p target/apple-darwin-universal/release
+          lipo -create -output target/apple-darwin-universal/release/terabox \
+            target/aarch64-apple-darwin/release/terabox target/x86_64-apple-darwin/release/terabox
+          lipo -create -output target/apple-darwin-universal/release/terabox-ui \
+            target/aarch64-apple-darwin/release/terabox-ui target/x86_64-apple-darwin/release/terabox-ui
+      - name: Package
+        env:
+          TARGET: apple-darwin-universal
+          TAG: ${{ github.ref_name }}
+          BINARIES: terabox terabox-ui
+        run: bash packaging/package-release.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos-universal
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    needs:
+      - linux-x86_64-gnu
+      - linux-x86_64-musl
+      - linux-aarch64-gnu
+      - node-linux-musl
+      - windows-x86_64
+      - macos-universal
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Manifest + notes
+        run: |
+          if ! ls dist/*.sha256 >/dev/null 2>&1; then
+            echo "error: no build artifacts arrived in dist/ — check the build jobs" >&2
+            exit 1
+          fi
+          cat dist/*.sha256 > SHA256SUMS.txt
+          {
+            echo "terabox ${GITHUB_REF_NAME} — native client for TeraBox."
+            echo
+            echo "Each archive (and each .deb / .rpm package) holds the CLI (terabox) and the desktop window (terabox-ui); the static musl archive carries the CLI alone, because a fully static binary cannot load the libraries the window needs at runtime."
+            echo "The CLI is self-contained. The glibc window is not: it links libfontconfig and loads wayland, X11, xkbcommon and the Vulkan loader at runtime, so it expects a Freedesktop-style system. On NixOS or Guix, install it from the flake instead — \`nix profile install git+https://github.com/AnhNhan/terabox-rs#terabox-ui\` — which wraps the binary with exactly those libraries."
+            echo
+            echo '```'
+            cat SHA256SUMS.txt
+            echo '```'
+          } > RELEASE_NOTES.md
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: terabox ${{ github.ref_name }}
+          body_path: RELEASE_NOTES.md
+          fail_on_unmatched_files: false
+          files: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*.deb
+            dist/*.rpm
+            dist/*.sha256
+            dist/node/*.node
+            SHA256SUMS.txt
+
+  # Optional: publish the Node bindings to npm. Off by default — set the repository variable
+  # PUBLISH_NPM=true and the secret NPM_TOKEN (an npm automation token with publish rights to the
+  # @terabox-rs scope) to enable. The per-platform .node binaries come from the build jobs above.
+  publish-npm:
+    needs:
+      - linux-x86_64-gnu
+      - linux-aarch64-gnu
+      - node-linux-musl
+      - windows-x86_64
+    if: startsWith(github.ref, 'refs/tags/v') && vars.PUBLISH_NPM == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: dist
+      - name: Publish platform packages + meta package
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p target/npm-stage
+          for key in linux-x64-gnu linux-arm64-gnu linux-x64-musl linux-arm64-musl win32-x64-msvc; do
+            bin="dist/node/terabox-node.${key}.node"
+            if [ -f "$bin" ]; then
+              out="target/npm-stage/${key}"
+              node crates/terabox-node/scripts/stage-platform-pkg.mjs "$key" "$bin" "$out" "$VERSION"
+              (cd "$out" && npm publish --access public)
+            else
+              echo "warning: missing $bin, skipping platform package ${key}" >&2
+            fi
+          done
+          node -e '
+            const fs = require("node:fs");
+            const p = "crates/terabox-node/package.json";
+            const pkg = JSON.parse(fs.readFileSync(p, "utf8"));
+            pkg.version = process.argv[1];
+            for (const k of Object.keys(pkg.optionalDependencies || {})) pkg.optionalDependencies[k] = process.argv[1];
+            fs.writeFileSync(p, JSON.stringify(pkg, null, 2) + "\n");
+          ' "$VERSION"
+          (cd crates/terabox-node && npm publish --access public)

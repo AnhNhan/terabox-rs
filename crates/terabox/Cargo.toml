@@ -1,0 +1,36 @@
+[package]
+name = "terabox"
+description = "Native TeraBox client: CLI, JSON, and MCP surface."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "terabox"
+path = "src/main.rs"
+
+[dependencies]
+terabox-core = { workspace = true }
+tokio = { workspace = true, features = ["fs", "io-util", "macros", "rt-multi-thread", "signal", "time"] }
+clap = { workspace = true }
+clap_complete = { workspace = true }
+rmcp = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+zeroize = { workspace = true }
+indicatif = { workspace = true }
+base64 = { workspace = true }
+image = { workspace = true }
+dirs = { workspace = true }
+rpassword = "7.5.4"
+
+[dev-dependencies]
+# The client half of rmcp drives the server over an in-process duplex in the integration tests;
+# wiremock stands in for the TeraBox host the same way the core tests use it.
+rmcp = { workspace = true, features = ["client"] }
+wiremock = "0.6"

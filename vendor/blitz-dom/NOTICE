@@ -1,0 +1,20 @@
+Vendored blitz-dom 0.3.0-beta.4 (DioxusLabs/blitz)
+==================================================
+
+This directory vendors the blitz-dom crate at the exact version dioxus-native
+0.8.0-alpha.3 pins, plus local fixes (see ../README.md and
+../blitz-dom-hit-test.patch).
+
+Licensing of the vendored files:
+
+- The crate is dual-licensed MIT OR Apache-2.0 (see LICENSE-MIT and
+  LICENSE-APACHE, copied from upstream).
+- assets/default.css and several src files carry Mozilla Public License 2.0
+  headers (they derive from Mozilla/Servo code). Those headers are retained
+  in-file, as the MPL requires.
+- assets/moz-bullet-font.otf is the bullet font obtained from Mozilla/Firefox
+  (as bundled by upstream Blitz). It is distributed under the SIL Open Font
+  License 1.1; see assets/OFL.txt.
+
+The local patches and ../README.md are original work of the terabox-rs authors,
+under the workspace's MIT OR Apache-2.0 license.

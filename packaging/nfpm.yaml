@@ -1,0 +1,50 @@
+name: terabox
+arch: "${NFPM_ARCH}"
+platform: linux
+version: "${VERSION}"
+section: net
+priority: optional
+maintainer: "terabox-rs maintainers"
+description: |
+  Native Rust client for TeraBox (CLI, JSON, MCP server, and desktop UI).
+  Unofficial client; not affiliated with TeraBox or Flextech.
+homepage: https://github.com/AnhNhan/terabox-rs
+license: "MIT OR Apache-2.0"
+
+contents:
+  - src: target/pkg/terabox
+    dst: /usr/bin/terabox
+    file_info:
+      mode: 0755
+  - src: target/pkg/terabox-ui
+    dst: /usr/bin/terabox-ui
+    file_info:
+      mode: 0755
+  - src: packaging/terabox-ui.desktop
+    dst: /usr/share/applications/terabox-ui.desktop
+    file_info:
+      mode: 0644
+  - src: crates/terabox-ui/assets/terabox-ui.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/terabox-ui.svg
+    file_info:
+      mode: 0644
+
+overrides:
+  deb:
+    depends:
+      - libfontconfig1
+    recommends:
+      - libwayland-client0
+      - libxkbcommon0
+      - libvulkan1
+      - libx11-6
+      - xdg-utils
+  rpm:
+    depends:
+      - fontconfig
+    recommends:
+      - wayland-client
+      - libxkbcommon
+      - vulkan-loader
+      - libX11
+      - xdg-utils

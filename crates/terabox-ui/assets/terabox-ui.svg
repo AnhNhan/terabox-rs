@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="squircleGrad" x1="12%" y1="6%" x2="88%" y2="94%">
+      <stop offset="0%" stop-color="#ffcc4d" />
+      <stop offset="52%" stop-color="#f7b32b" />
+      <stop offset="100%" stop-color="#c97d10" />
+    </linearGradient>
+
+    <linearGradient id="boxGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="100%" stop-color="#fff4db" />
+    </linearGradient>
+  </defs>
+
+  <!-- The plate. No width/height on purpose: the hicolor theme rasterizes a scalable icon at the
+       size the launcher asks for, and a fixed pair would pin it. -->
+  <path d="M 64 8 C 22 8 8 22 8 64 C 8 106 22 120 64 120 C 106 120 120 106 120 64 C 120 22 106 8 64 8 Z" fill="url(#squircleGrad)" />
+
+  <!-- The box: lid, body, shadow line. -->
+  <rect x="20" y="25" width="88" height="15" rx="7.5" fill="#fff0cc" />
+  <rect x="24" y="44" width="80" height="58" rx="11" fill="url(#boxGrad)" />
+  <rect x="38" y="87" width="52" height="6" rx="3" fill="#c97d10" opacity="0.28" />
+
+  <!-- Up and down, outlined then drawn, so the arrows read on the gradient plate. -->
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M 46 80 L 46 53 M 36 62 L 46 51 L 56 62" stroke="#b86d0b" stroke-width="12.5" />
+    <path d="M 46 80 L 46 53 M 36 62 L 46 51 L 56 62" stroke="#ffffff" stroke-width="7.5" />
+  </g>
+  <g stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <path d="M 82 53 L 82 80 M 72 71 L 82 82 L 92 71" stroke="#b86d0b" stroke-width="12.5" />
+    <path d="M 82 53 L 82 80 M 72 71 L 82 82 L 92 71" stroke="#f7b32b" stroke-width="7.5" />
+  </g>
+</svg>

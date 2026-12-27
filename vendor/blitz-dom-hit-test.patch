@@ -1,0 +1,289 @@
+--- a/src/layout/paint_tree.rs
++++ b/src/layout/paint_tree.rs
+@@ -143,8 +143,8 @@ impl StackingContext {
+             return cached;
+         }
+ 
+-        let child_rect = |child: &HoistedPaintChild| -> Rect<f32> {
+-            let node = &tree[child.node_id];
++        let child_rect = |child: &HoistedPaintChild| -> Option<Rect<f32>> {
++            let node = tree.get(child.node_id)?;
+             let position = child.position(tree, sc_root_id);
+             let location = node.final_layout().location;
+             let mut overflow = *node.scrollable_overflow();
+@@ -153,24 +153,23 @@ impl StackingContext {
+             }
+             let left = position.x + location.x;
+             let top = position.y + location.y;
+-            Rect {
++            Some(Rect {
+                 left: left + (overflow.x0 / scale) as f32,
+                 top: top + (overflow.y0 / scale) as f32,
+                 right: left + (overflow.x1 / scale) as f32,
+                 bottom: top + (overflow.y1 / scale) as f32,
+-            }
++            })
+         };
+ 
+-        let mut area = Rect::ZERO;
+-        if let Some((first, rest)) = self.children.split_first() {
+-            area = child_rect(first);
+-            for child in rest {
+-                let pos = child_rect(child);
+-                area.left = area.left.min(pos.left);
+-                area.top = area.top.min(pos.top);
+-                area.right = area.right.max(pos.right);
+-                area.bottom = area.bottom.max(pos.bottom);
+-            }
++        // Children dropped by a DOM mutation since the last `resolve` yield
++        // `None` and are left out, like hit testing skips them.
++        let mut rects = self.children.iter().filter_map(child_rect);
++        let mut area = rects.next().unwrap_or(Rect::ZERO);
++        for pos in rects {
++            area.left = area.left.min(pos.left);
++            area.top = area.top.min(pos.top);
++            area.right = area.right.max(pos.right);
++            area.bottom = area.bottom.max(pos.bottom);
+         }
+         self.hoisted_content_bbox.set((generation, area));
+         area
+--- a/src/mutator.rs
++++ b/src/mutator.rs
+@@ -881,18 +881,32 @@ impl<'doc> DocumentMutator<'doc> {
+             self.doc.has_canvas = self.doc.compute_has_canvas();
+         }
+ 
++        // terabox-rs vendor fix: a node dropped in the batch that mounted it is still
++        // tracked here, and a wrapper that deallocates removed nodes leaves a freed
++        // SlotMap key behind — so every id is checked for liveness first, as the
++        // `autofocus` id below already is. Post-mortem: `vendor/README.md`.
+         if let Some(id) = self.title_node {
+-            let title = self.doc.nodes[id].text_content();
+-            self.doc.shell_provider.set_window_title(title);
++            if self.doc.get_node(id).is_some() {
++                let title = self.doc.nodes[id].text_content();
++                self.doc.shell_provider.set_window_title(title);
++            } else {
++                // Forget a dropped title: slab keys are reissued, and the next flush must
++                // not read whatever node inherits this one as the document title.
++                self.title_node = None;
++            }
+         }
+ 
+         // Add/Update inline stylesheets (<style> elements)
+         for id in self.style_nodes.drain() {
+-            self.doc.process_style_element(id);
++            if self.doc.get_node(id).is_some() {
++                self.doc.process_style_element(id);
++            }
+         }
+ 
+         for id in self.form_nodes.drain() {
+-            self.doc.reset_form_owner(id);
++            if self.doc.get_node(id).is_some() {
++                self.doc.reset_form_owner(id);
++            }
+         }
+ 
+         #[cfg(feature = "autofocus")]
+@@ -1365,7 +1379,10 @@ mod test {
+ 
+     use blitz_traits::shell::{ColorScheme, ShellProvider, Viewport};
+ 
+-    use crate::{Attribute, BaseDocument, DocumentConfig, ElementData, NodeData, qual_name};
++    use crate::{
++        Attribute, BaseDocument, DocumentConfig, ElementData, NodeData, QualName, qual_name,
++    };
++    use markup5ever::{LocalName, ns};
+ 
+     #[test]
+     fn media_type_defaults_to_screen() {
+@@ -1815,4 +1832,85 @@ mod test {
+             assert_eq!(after_remove.read_with(&guard).declarations().len(), 1);
+         }
+     }
++
++    /// The tags `DocumentMutator` tracks in `form_nodes` when it mounts an element.
++    const FORM_TAG_LOCALS: [&str; 7] = [
++        "button", "input", "select", "textarea", "fieldset", "object", "output",
++    ];
++
++    fn html_name(local: &str) -> QualName {
++        QualName::new(None, ns!(html), LocalName::from(local))
++    }
++
++    /// Regression: a form control dropped in the same mutation batch that mounted
++    /// it must not take the flush down.
++    ///
++    /// `dioxus-native-dom` deallocates the nodes Dioxus removes
++    /// (`DocumentMutator::remove_and_drop_node` — upstream Dioxus PR #5911), while
++    /// this release's `flush` drains `form_nodes` with no liveness check: the drain
++    /// reached `reset_form_owner`, which opens with `&self.nodes[node_id]` and
++    /// panicked `invalid SlotMap key used` on the freed key. Live, that is the
++    /// desktop app dying a second or two after boot on a view swap that recycled a
++    /// button in the batch that created it.
++    #[test]
++    fn form_controls_dropped_in_their_mounting_batch_survive_flush() {
++        for local in FORM_TAG_LOCALS {
++            let mut document = BaseDocument::new(DocumentConfig::default());
++            let root_id = document.root_node().id;
++            let (form_id, live_id, dropped_id) = {
++                let mut mutator = document.mutate();
++                let form_id = mutator.create_element(html_name("form"), vec![]);
++                let live_id = mutator.create_element(html_name(local), vec![]);
++                let dropped_id = mutator.create_element(html_name(local), vec![]);
++                mutator.append_children(form_id, &[live_id]);
++                mutator.append_children(root_id, &[form_id, dropped_id]);
++                mutator.remove_and_drop_node(dropped_id);
++                (form_id, live_id, dropped_id)
++            }; // <- DocumentMutator::drop, which is what runs flush
++
++            assert!(
++                document.get_node(dropped_id).is_none(),
++                "<{local}>: the batch should still have dropped the node"
++            );
++            assert_eq!(
++                document.controls_to_form.get(&live_id),
++                Some(&form_id),
++                "<{local}>: skipping the dead id must not abandon the live control"
++            );
++        }
++    }
++
++    /// Same class at `title_node`: the flush reads `nodes[id].text_content()`
++    /// unconditionally, and a re-render that recreates `<title>` in the batch that
++    /// drops the old one indexes a freed key. `document::Title` is mounted by every
++    /// view of the desktop app.
++    #[test]
++    fn a_title_dropped_in_its_mounting_batch_survives_flush() {
++        let mut document = BaseDocument::new(DocumentConfig::default());
++        let root_id = document.root_node().id;
++        let dropped_id = {
++            let mut mutator = document.mutate();
++            let id = mutator.create_element(html_name("title"), vec![]);
++            mutator.append_children(root_id, &[id]);
++            mutator.remove_and_drop_node(id);
++            id
++        };
++        assert!(document.get_node(dropped_id).is_none());
++    }
++
++    /// ... and `style_nodes`, whose drain hands each id to `process_style_element`,
++    /// which opens with `self.nodes[target_id]`.
++    #[test]
++    fn a_style_dropped_in_its_mounting_batch_survives_flush() {
++        let mut document = BaseDocument::new(DocumentConfig::default());
++        let root_id = document.root_node().id;
++        let dropped_id = {
++            let mut mutator = document.mutate();
++            let id = mutator.create_element(html_name("style"), vec![]);
++            mutator.append_children(root_id, &[id]);
++            mutator.remove_and_drop_node(id);
++            id
++        };
++        assert!(document.get_node(dropped_id).is_none());
++    }
+ }
+--- a/src/node/node.rs
++++ b/src/node/node.rs
+@@ -1361,6 +1361,10 @@ impl Node {
+     ///    - The result of recursively calling child.hit() on the the child element that is
+     ///      positioned at that position if there is one.
+     ///
++    /// Hit testing may run between a DOM mutation and the next `resolve`, so the
++    /// paint lists and inline layouts it walks can still name nodes the mutation
++    /// dropped; those are skipped.
++    ///
+     /// TODO: z-index
+     /// (If multiple children are positioned at the position then a random one will be recursed into)
+     pub fn hit(&self, x: f32, y: f32, scale: f64) -> Option<HitResult> {
+@@ -1406,6 +1410,25 @@ impl Node {
+             y = (p.y / scale) as f32;
+         }
+ 
++        // terabox-rs vendor fix: clip hit-testing to a scroll container's *visible* box.
++        // Upstream beta.4 grows the hit bounds by the scroll offset, so rows scrolled out
++        // of view still win clicks in the chrome above/below the container (the toolbar and
++        // selection bar became unclickable once the list scrolled). Restrict clipping nodes
++        // to their laid-out box, in parent-relative (unscrolled) coordinates.
++        if let Some(style) = self.primary_styles() {
++            use style::values::computed::Overflow;
++            let clips = !matches!(style.clone_overflow_x(), Overflow::Visible)
++                || !matches!(style.clone_overflow_y(), Overflow::Visible);
++            if clips {
++                let px = x - self.scroll_offset().x as f32;
++                let py = y - self.scroll_offset().y as f32;
++                let sz = self.final_layout().size;
++                if px < 0.0 || px > sz.width || py < 0.0 || py > sz.height {
++                    return None;
++                }
++            }
++        }
++
+         let size = self.final_layout().size;
+         let matches_self = !(x < 0.0
+             || x > size.width + self.scroll_offset().x as f32
+@@ -1465,13 +1488,13 @@ impl Node {
+         if matches_hoisted_content {
+             if let Some(hoisted) = &self.stacking_context {
+                 for hoisted_child in hoisted.pos_z_hoisted_children().rev() {
++                    let Some(child) = self.tree().get(hoisted_child.node_id) else {
++                        continue;
++                    };
+                     let pos = hoisted_child.position(self.tree(), self.id);
+                     let x = x - pos.x;
+                     let y = y - pos.y;
+-                    if let Some(hit) = self
+-                        .with(hoisted_child.node_id)
+-                        .hit_inner(x, y, scale, scrollbar)
+-                    {
++                    if let Some(hit) = child.hit_inner(x, y, scale, scrollbar) {
+                         return Some(hit);
+                     }
+                 }
+@@ -1480,7 +1503,9 @@ impl Node {
+ 
+         // Call `.hit()` on each child in turn. If any return `Some` then return that value. Else return `Some(self.id).
+         for child_id in self.paint_children.borrow().iter().flatten().rev() {
+-            let child = self.with(*child_id);
++            let Some(child) = self.tree().get(*child_id) else {
++                continue;
++            };
+             let child_position = child.taffy_position();
+             let mut child_x = x;
+             let mut child_y = y;
+@@ -1512,13 +1537,13 @@ impl Node {
+         if matches_hoisted_content {
+             if let Some(hoisted) = &self.stacking_context {
+                 for hoisted_child in hoisted.neg_z_hoisted_children().rev() {
++                    let Some(child) = self.tree().get(hoisted_child.node_id) else {
++                        continue;
++                    };
+                     let pos = hoisted_child.position(self.tree(), self.id);
+                     let x = x - pos.x;
+                     let y = y - pos.y;
+-                    if let Some(hit) = self
+-                        .with(hoisted_child.node_id)
+-                        .hit_inner(x, y, scale, scrollbar)
+-                    {
++                    if let Some(hit) = child.hit_inner(x, y, scale, scrollbar) {
+                         return Some(hit);
+                     }
+                 }
+@@ -1537,11 +1562,11 @@ impl Node {
+                     Cluster::from_point_exact(layout, x * scale, y * scale)
+                 {
+                     let node_id = cluster.style().brush.id;
+-                    let text_pointer_events_none = self
+-                        .with(node_id)
+-                        .primary_styles()
+-                        .is_some_and(|style| style.clone_pointer_events() == PointerEvents::None);
+-                    if !text_pointer_events_none {
++                    if let Some(text_node) = self.tree().get(node_id)
++                        && !text_node.primary_styles().is_some_and(|style| {
++                            style.clone_pointer_events() == PointerEvents::None
++                        })
++                    {
+                         return Some(HitResult {
+                             node_id,
+                             x,

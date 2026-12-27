@@ -1,0 +1,24 @@
+[package]
+name = "terabox-node"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Node.js (Node-API / napi-rs) bindings for terabox-core"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+base64 = { workspace = true }
+napi = { version = "2", default-features = false, features = ["napi8", "async", "tokio_rt", "serde-json"] }
+napi-derive = "2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+terabox-core = { workspace = true }
+tokio = { workspace = true }
+tokio-util = "0.7"
+
+[build-dependencies]
+napi-build = "2"
