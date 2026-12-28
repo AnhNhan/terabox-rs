@@ -41,7 +41,7 @@ jobs:
         run: |
           mkdir -p dist/node
           cp target/x86_64-unknown-linux-gnu/release/libterabox_node.so dist/node/terabox-node.linux-x64-gnu.node
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux-x86_64-gnu
           path: dist/
@@ -69,7 +69,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           BINARIES: terabox
         run: bash packaging/package-release.sh
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux-x86_64-musl
           path: dist/
@@ -110,7 +110,7 @@ jobs:
         run: |
           mkdir -p dist/node
           cp target/aarch64-unknown-linux-gnu/release/libterabox_node.so dist/node/terabox-node.linux-arm64-gnu.node
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux-aarch64-gnu
           path: dist/
@@ -148,7 +148,7 @@ jobs:
           mkdir -p dist/node
           cp target/x86_64-unknown-linux-musl/release/libterabox_node.so dist/node/terabox-node.linux-x64-musl.node
           cp target/aarch64-unknown-linux-musl/release/libterabox_node.so dist/node/terabox-node.linux-arm64-musl.node
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release-node-linux-musl
           path: dist/
@@ -183,7 +183,7 @@ jobs:
         run: |
           mkdir -p dist/node
           cp target/x86_64-pc-windows-msvc/release/terabox_node.dll dist/node/terabox-node.win32-x64-msvc.node
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release-windows-x86_64
           path: dist/
@@ -216,7 +216,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           BINARIES: terabox terabox-ui
         run: bash packaging/package-release.sh
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: release-macos-universal
           path: dist/
@@ -238,7 +238,7 @@ jobs:
       - name: Require the core builds
         if: ${{ needs.linux-x86_64-gnu.result != 'success' || needs.linux-x86_64-musl.result != 'success' || needs.linux-aarch64-gnu.result != 'success' || needs.node-linux-musl.result != 'success' || needs.windows-x86_64.result != 'success' }}
         run: echo "a core platform build did not succeed — refusing to release" >&2; exit 1
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           merge-multiple: true
@@ -306,7 +306,7 @@ jobs:
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: release-*
           merge-multiple: true
