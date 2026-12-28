@@ -1375,7 +1375,7 @@ pub fn DriveView() -> Element {
                         }
                     }
                 }
-                div { style: "flex: 1",
+                div { style: "flex: 1 1 11rem; min-width: 0",
                     TextInput { value: filter, placeholder: "Filter this folder…" }
                 }
                 if !filter().is_empty() || type_filter() != TypeFilter::All {
@@ -1389,7 +1389,7 @@ pub fn DriveView() -> Element {
                     span { class: "search-count", "{prepared.len()} of {painted.len()}" }
                 }
             } else {
-                div { style: "flex: 1",
+                div { style: "flex: 1 1 11rem; min-width: 0",
                     TextInput {
                         value: search_key,
                         placeholder: "Search the whole drive…",

@@ -460,7 +460,7 @@ fn Rail() -> Element {
         div { class: "rail",
             div { class: "brand",
                 BrandMark { size: 48 }
-                div {
+                div { class: "brand-text",
                     div { class: "brand-name", "Tera RS" }
                     div { class: "brand-sub", "native client" }
                 }
@@ -479,7 +479,7 @@ fn Rail() -> Element {
                         class: if current == v { "active" },
                         onclick: move |_| app_nav.view.set(v),
                         Icon { name: icon, size: 17 }
-                        "{v.title()}"
+                        span { class: "nav-label", "{v.title()}" }
                         if v == View::Transfers && running {
                             span { class: "nav-badge", "{badge_count}" }
                         }
