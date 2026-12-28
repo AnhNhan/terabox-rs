@@ -987,11 +987,88 @@ fn clamp_pan(pan_x: f64, pan_y: f64, disp_w: f64, disp_h: f64) -> (f64, f64) {
 }
 
 const MAX_FULL_PREVIEW_BYTES: u64 = 120 * 1024 * 1024;
+/// 5 GiB LRU cap for temporary full-resolution preview downloads.
+pub const PREVIEW_CACHE_MAX_BYTES: u64 = 5 * 1024 * 1024 * 1024;
 /// `vello_gpu` panics if a single uploaded image texture exceeds 4096×4096.
 /// Splitting larger full-res images into `2048×2048` tiles lets us render 24MP/45MP+ images
 /// at genuine 1:1 pixel resolution with smooth GPU pan & zoom.
 const MAX_GPU_IMAGE_DIM: u32 = 4096;
 const PREVIEW_TILE_SIZE: u32 = 2048;
+
+pub fn preview_cache_dir() -> PathBuf {
+    std::env::temp_dir().join("terabox-preview")
+}
+
+fn collect_cache_files(dir: &std::path::Path) -> Vec<(PathBuf, u64, std::time::SystemTime)> {
+    let mut files = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return files;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files.extend(collect_cache_files(&path));
+        } else if let Ok(meta) = entry.metadata()
+            && meta.is_file()
+        {
+            let mtime = meta.modified().unwrap_or(std::time::UNIX_EPOCH);
+            files.push((path, meta.len(), mtime));
+        }
+    }
+    files
+}
+
+pub fn preview_cache_usage() -> u64 {
+    collect_cache_files(&preview_cache_dir())
+        .into_iter()
+        .map(|(_, len, _)| len)
+        .sum()
+}
+
+pub fn clear_preview_cache() {
+    let _ = std::fs::remove_dir_all(preview_cache_dir());
+}
+
+fn prune_preview_cache_in(dir: &std::path::Path, max_bytes: u64) {
+    let mut files = collect_cache_files(dir);
+    let mut total: u64 = files.iter().map(|(_, len, _)| *len).sum();
+    if total <= max_bytes {
+        return;
+    }
+    // Evict oldest-modified entries first.
+    files.sort_by_key(|(_, _, mtime)| *mtime);
+    for (path, len, _) in files {
+        if total <= max_bytes {
+            break;
+        }
+        if std::fs::remove_file(&path).is_ok() {
+            total = total.saturating_sub(len);
+            if let Some(parent) = path.parent()
+                && parent != dir
+            {
+                let _ = std::fs::remove_dir(parent);
+            }
+        }
+    }
+}
+
+/// Adjust pan offset when zooming from `old_pct` to `new_pct` so the point at
+/// `cursor_from_center` stays visually anchored.
+fn zoom_pan_to_cursor(
+    pan: (f64, f64),
+    cursor_from_center: (f64, f64),
+    old_pct: f64,
+    new_pct: f64,
+) -> (f64, f64) {
+    if old_pct <= 0.0 || new_pct <= 0.0 {
+        return pan;
+    }
+    let ratio = new_pct / old_pct;
+    (
+        cursor_from_center.0 - (cursor_from_center.0 - pan.0) * ratio,
+        cursor_from_center.1 - (cursor_from_center.1 - pan.1) * ratio,
+    )
+}
 
 #[derive(Clone, PartialEq)]
 struct PreviewTile {
@@ -1075,7 +1152,8 @@ async fn load_full_res_preview(
     remote_path.hash(&mut hasher);
     size.hash(&mut hasher);
     let bucket = format!("{:016x}", hasher.finish());
-    let dir = std::env::temp_dir().join("terabox-preview").join(bucket);
+    let cache_root = preview_cache_dir();
+    let dir = cache_root.join(bucket);
     let local = dir.join(file_name);
 
     let cached_ok = std::fs::metadata(&local)
@@ -1116,6 +1194,7 @@ async fn load_full_res_preview(
                 .await
                 .map_err(|e| e.to_string())?;
         }
+        prune_preview_cache_in(&cache_root, PREVIEW_CACHE_MAX_BYTES);
     }
 
     let local_for_decode = local.clone();
@@ -1264,11 +1343,13 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
     let app_expand = app.clone();
     let app_full = app.clone();
     let app_exif = app.clone();
+    let app_film = app.clone();
     let path_dl = path.clone();
     let has_share = share_link.is_some();
     let can_full_res = !is_video && !has_share;
     let full_res_pref = app.prefs.read().preview_full_res;
     let exif_detailed = app.prefs.read().preview_exif_detailed;
+    let show_filmstrip = app.prefs.read().preview_filmstrip;
     let use_full_res = can_full_res && full_res_pref;
     let slink_save = share_link.clone().unwrap_or_default();
     let slink_dl = share_link.unwrap_or_default();
@@ -1453,6 +1534,7 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
         "Fullscreen"
     };
     let full_class = if full_res_pref { "seg on" } else { "seg" };
+    let film_class = if show_filmstrip { "seg on" } else { "seg" };
 
     rsx! {
         ModalShell {
@@ -1579,6 +1661,14 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                         "Sticky zoom"
                     }
                 }
+                if total > 1 {
+                    button {
+                        class: "{film_class}",
+                        style: "padding: 0.1875rem 0.5625rem; font-size: 0.7188rem",
+                        onclick: move |_| app_film.set_preview_filmstrip(!show_filmstrip),
+                        "Filmstrip"
+                    }
+                }
                 button {
                     class: "{expand_class}",
                     style: "padding: 0.1875rem 0.5625rem; font-size: 0.7188rem",
@@ -1589,7 +1679,11 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
             div {
                 class: "{stage_class}",
                 ondoubleclick: move |_| {
-                    zoom_pct.set(Some(100));
+                    if zoom_pct() == Some(100) {
+                        zoom_pct.set(None);
+                    } else {
+                        zoom_pct.set(Some(100));
+                    }
                     pan.set((0.0, 0.0));
                 },
                 onwheel: move |evt| {
@@ -1605,11 +1699,27 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                         return;
                     }
                     last_wheel.set(Some(now));
-                    if dy > 0.0 {
-                        zoom_pct.set(Some(snap_zoom_step(display_pct, 1)));
+                    let next_pct = if dy > 0.0 {
+                        snap_zoom_step(display_pct, 1)
                     } else {
-                        zoom_pct.set(Some(snap_zoom_step(display_pct, -1)));
-                    }
+                        snap_zoom_step(display_pct, -1)
+                    };
+                    let ep = evt.element_coordinates();
+                    let cursor_rel = (ep.x - stage_w * 0.5, ep.y - stage_h * 0.5);
+                    let (nx, ny) =
+                        zoom_pan_to_cursor((pan_x, pan_y), cursor_rel, display_pct, next_pct as f64);
+                    let (new_dw, new_dh) = match loaded_dims {
+                        Some((nw, nh)) => (
+                            nw as f64 * (next_pct as f64 / 100.0),
+                            nh as f64 * (next_pct as f64 / 100.0),
+                        ),
+                        None => (
+                            stage_w * (next_pct as f64 / 100.0),
+                            stage_h * (next_pct as f64 / 100.0),
+                        ),
+                    };
+                    zoom_pct.set(Some(next_pct));
+                    pan.set(clamp_pan(nx, ny, new_dw, new_dh));
                 },
                 onpointerdown: move |evt| {
                     let pt = evt.client_coordinates();
@@ -1719,6 +1829,41 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                                     crate::ui::Bar { frac, thin: true }
                                 }
                                 span { class: "mono", style: "font-size: 11px; color: var(--muted); white-space: nowrap", "{label}" }
+                            }
+                        }
+                    }
+                }
+            }
+            if show_filmstrip && total > 1 {
+                div { class: "preview-filmstrip",
+                    for (idx, it) in items.iter().enumerate() {
+                        {
+                            let is_active = idx == safe_idx;
+                            let item_class = if is_active {
+                                "preview-film-item active"
+                            } else {
+                                "preview-film-item"
+                            };
+                            let thumb_uri = app
+                                .thumbs
+                                .read()
+                                .get(&it.preview_url)
+                                .filter(|s| !s.is_empty())
+                                .cloned();
+                            let app_goto = app.clone();
+                            let title_tip = it.name.clone();
+                            rsx! {
+                                button {
+                                    class: "{item_class}",
+                                    key: "{it.path}",
+                                    title: "{title_tip}",
+                                    onclick: move |_| app_goto.preview_goto(idx),
+                                    if let Some(uri) = thumb_uri {
+                                        img { src: "{uri}", alt: "" }
+                                    } else {
+                                        Icon { name: "image", size: 16 }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2189,6 +2334,42 @@ mod tests {
             super::clamp_pan(-250.0, 120.0, 400.0, 300.0),
             (-200.0, 120.0)
         );
+    }
+
+    #[test]
+    fn zoom_pan_to_cursor_keeps_hovered_point_anchored() {
+        // Zooming around center leaves pan unchanged at (0, 0).
+        assert_eq!(
+            super::zoom_pan_to_cursor((0.0, 0.0), (0.0, 0.0), 100.0, 200.0),
+            (0.0, 0.0)
+        );
+        // Cursor 50px right of center, doubling zoom shifts pan -50px so that point stays under cursor.
+        let (px, py) = super::zoom_pan_to_cursor((0.0, 0.0), (50.0, -20.0), 100.0, 200.0);
+        assert!((px - (-50.0)).abs() < 0.01);
+        assert!((py - 20.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn prune_preview_cache_evicts_oldest_files_first() {
+        let dir = std::env::temp_dir().join(format!(
+            "terabox-prune-test-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let b1 = dir.join("old");
+        let b2 = dir.join("new");
+        std::fs::create_dir_all(&b1).unwrap();
+        std::fs::create_dir_all(&b2).unwrap();
+        std::fs::write(b1.join("a.jpg"), vec![0u8; 60]).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(b2.join("b.jpg"), vec![0u8; 60]).unwrap();
+
+        super::prune_preview_cache_in(&dir, 80);
+        assert!(!b1.join("a.jpg").exists(), "oldest file should be evicted");
+        assert!(b2.join("b.jpg").exists(), "newest file should remain");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -67,6 +67,9 @@ pub struct Prefs {
     /// Show detailed EXIF fields (serial numbers, processing software, author, etc.) in previews.
     #[serde(default)]
     pub preview_exif_detailed: bool,
+    /// Show the filmstrip thumbnail bar along the bottom of the Preview lightbox.
+    #[serde(default = "preview_filmstrip_default")]
+    pub preview_filmstrip: bool,
 }
 
 fn cache_listings_default() -> bool {
@@ -74,6 +77,10 @@ fn cache_listings_default() -> bool {
 }
 
 fn preview_retain_view_default() -> bool {
+    true
+}
+
+fn preview_filmstrip_default() -> bool {
     true
 }
 
@@ -113,6 +120,7 @@ impl Default for Prefs {
             preview_expanded: false,
             preview_full_res: false,
             preview_exif_detailed: false,
+            preview_filmstrip: preview_filmstrip_default(),
         }
     }
 }
@@ -227,6 +235,7 @@ mod tests {
         assert!(!legacy.preview_expanded);
         assert!(!legacy.preview_full_res);
         assert!(!legacy.preview_exif_detailed);
+        assert!(legacy.preview_filmstrip);
 
         let mut last_drive_path = BTreeMap::new();
         last_drive_path.insert("default".to_string(), "/Photos/2026".to_string());
@@ -250,6 +259,7 @@ mod tests {
             preview_expanded: true,
             preview_full_res: true,
             preview_exif_detailed: true,
+            preview_filmstrip: false,
         };
         let encoded = toml::to_string(&full).expect("encode");
         let decoded: Prefs = toml::from_str(&encoded).expect("decode");

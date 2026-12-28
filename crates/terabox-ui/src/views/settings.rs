@@ -2,6 +2,7 @@
 
 use dioxus_native::prelude::*;
 
+use crate::fmt;
 use crate::opsx;
 use crate::prefs;
 use crate::state::App;
@@ -21,6 +22,14 @@ pub fn SettingsView() -> Element {
 
     let init_dir = cur_prefs.download_dir.clone().unwrap_or_default();
     let mut dir_draft = use_signal(move || init_dir);
+    let mut preview_cache_bytes = use_signal(crate::modals::preview_cache_usage);
+    let pcache_bytes = preview_cache_bytes();
+    let pcache_label = format!(
+        "{} / {}",
+        fmt::bytes(pcache_bytes),
+        fmt::bytes(crate::modals::PREVIEW_CACHE_MAX_BYTES)
+    );
+    let pcache_empty = pcache_bytes == 0;
     let prefs_file = prefs::path()
         .map(|p| p.display().to_string())
         .unwrap_or_else(|| "ui.toml".to_string());
@@ -253,6 +262,27 @@ pub fn SettingsView() -> Element {
                                 ontoggle: Callback::new(move |v| app_cache.set_cache_enabled(v)),
                             }
                             if cache_enabled { "Enabled" } else { "Disabled" }
+                        }
+                    }
+                }
+                div { class: "setting-row",
+                    div { class: "setting-info",
+                        div { class: "setting-label", "Full-res preview cache" }
+                        div { class: "setting-desc",
+                            "Temporary full-resolution images downloaded for 1:1 previews (LRU capped at 5 GiB)."
+                        }
+                    }
+                    div { class: "setting-ctrl",
+                        span { class: "setting-val", "{pcache_label}" }
+                        Btn {
+                            small: true,
+                            kind: BtnKind::Ghost,
+                            disabled: pcache_empty,
+                            onclick: move |_| {
+                                crate::modals::clear_preview_cache();
+                                preview_cache_bytes.set(crate::modals::preview_cache_usage());
+                            },
+                            "Clear"
                         }
                     }
                 }

@@ -1119,6 +1119,37 @@ impl App {
         }
     }
 
+    pub fn set_preview_filmstrip(&self, show: bool) {
+        let mut prefs_sig = self.prefs;
+        let mut prefs = prefs_sig.peek().clone();
+        if prefs.preview_filmstrip != show {
+            prefs.preview_filmstrip = show;
+            crate::prefs::save(&prefs);
+            prefs_sig.set(prefs);
+        }
+    }
+
+    /// Jump the open Preview lightbox to a specific sibling index.
+    pub fn preview_goto(&self, target: usize) {
+        let mut modal = self.modal;
+        let next = match &*modal.peek() {
+            Modal::Preview { items, index } if !items.is_empty() => {
+                let clamped = target.min(items.len() - 1);
+                if clamped == *index {
+                    return;
+                }
+                Some(Modal::Preview {
+                    items: items.clone(),
+                    index: clamped,
+                })
+            }
+            _ => None,
+        };
+        if let Some(m) = next {
+            modal.set(m);
+        }
+    }
+
     /// Step the open Preview lightbox to the previous/next sibling without wrapping.
     pub fn preview_step(&self, delta: isize) {
         let mut modal = self.modal;
