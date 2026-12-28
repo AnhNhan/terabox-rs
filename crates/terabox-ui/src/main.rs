@@ -6,6 +6,7 @@
 
 #![cfg_attr(all(not(test), target_os = "windows"), windows_subsystem = "windows")]
 
+mod exif;
 mod fmt;
 mod instance;
 mod link;
@@ -349,6 +350,18 @@ fn app() -> Element {
                     && ke.logical_key == WKey::Named(WNamedKey::Escape) =>
             {
                 handle_escape(&mut app);
+            }
+            WindowEvent::KeyboardInput { event: ke, .. }
+                if ke.state == ElementState::Pressed
+                    && ke.logical_key == WKey::Named(WNamedKey::ArrowLeft) =>
+            {
+                app.preview_step(-1);
+            }
+            WindowEvent::KeyboardInput { event: ke, .. }
+                if ke.state == ElementState::Pressed
+                    && ke.logical_key == WKey::Named(WNamedKey::ArrowRight) =>
+            {
+                app.preview_step(1);
             }
             WindowEvent::PointerButton {
                 state: ElementState::Pressed,

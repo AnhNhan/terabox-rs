@@ -553,6 +553,7 @@ pub fn CopyBtn(text: String, #[props(default)] small: bool) -> Element {
 pub fn ModalShell(
     title: String,
     #[props(default)] wide: bool,
+    #[props(default)] expanded: bool,
     onclose: Callback<()>,
     children: Element,
     footer: Element,
@@ -562,6 +563,7 @@ pub fn ModalShell(
             div {
                 class: "modal",
                 class: if wide { "wide" },
+                class: if expanded { "expanded" },
                 onclick: move |evt| evt.stop_propagation(),
                 div { class: "modal-head",
                     div { class: "modal-title", "{title}" }

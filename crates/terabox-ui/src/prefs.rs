@@ -55,9 +55,25 @@ pub struct Prefs {
     /// Last visited Drive folder per account profile name.
     #[serde(default)]
     pub last_drive_path: BTreeMap<String, String>,
+    /// Keep zoom level and pan offset when stepping Prev/Next in the Preview lightbox.
+    #[serde(default = "preview_retain_view_default")]
+    pub preview_retain_view: bool,
+    /// Expand the Preview lightbox to fill the application window.
+    #[serde(default)]
+    pub preview_expanded: bool,
+    /// Download full-resolution images to a temp folder for Drive previews.
+    #[serde(default)]
+    pub preview_full_res: bool,
+    /// Show detailed EXIF fields (serial numbers, processing software, author, etc.) in previews.
+    #[serde(default)]
+    pub preview_exif_detailed: bool,
 }
 
 fn cache_listings_default() -> bool {
+    true
+}
+
+fn preview_retain_view_default() -> bool {
     true
 }
 
@@ -93,6 +109,10 @@ impl Default for Prefs {
             drive_sort_desc: false,
             drive_natural_sort: drive_natural_sort_default(),
             last_drive_path: BTreeMap::new(),
+            preview_retain_view: preview_retain_view_default(),
+            preview_expanded: false,
+            preview_full_res: false,
+            preview_exif_detailed: false,
         }
     }
 }
@@ -203,6 +223,10 @@ mod tests {
         assert!(legacy.drive_natural_sort);
         assert!(legacy.last_drive_path.is_empty());
         assert_eq!(legacy.last_drive_path_for("default"), "/");
+        assert!(legacy.preview_retain_view);
+        assert!(!legacy.preview_expanded);
+        assert!(!legacy.preview_full_res);
+        assert!(!legacy.preview_exif_detailed);
 
         let mut last_drive_path = BTreeMap::new();
         last_drive_path.insert("default".to_string(), "/Photos/2026".to_string());
@@ -222,6 +246,10 @@ mod tests {
             drive_sort_desc: true,
             drive_natural_sort: false,
             last_drive_path,
+            preview_retain_view: false,
+            preview_expanded: true,
+            preview_full_res: true,
+            preview_exif_detailed: true,
         };
         let encoded = toml::to_string(&full).expect("encode");
         let decoded: Prefs = toml::from_str(&encoded).expect("decode");

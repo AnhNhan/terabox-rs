@@ -1766,8 +1766,27 @@ pub fn DriveView() -> Element {
                                 span { class: "c-date", "Modified" }
                                 span { class: "c-actions" }
                             }
-                            for entry in rows.clone() {
-                                {row(&app, entry, &selected, selection, true)}
+                            {
+                                let search_preview_items: Vec<crate::state::PreviewItem> = rows
+                                    .iter()
+                                    .filter_map(|e| {
+                                        let preview_url = e.preview.as_ref()?;
+                                        Some(crate::state::PreviewItem {
+                                            name: e.name.clone(),
+                                            path: e.path.clone(),
+                                            size: e.size,
+                                            mtime: e.mtime,
+                                            preview_url: preview_url.clone(),
+                                            is_video: fmt::is_video(&e.name),
+                                            share_link: None,
+                                        })
+                                    })
+                                    .collect();
+                                rsx! {
+                                    for entry in rows.clone() {
+                                        {row(&app, entry, &selected, selection, true, &search_preview_items)}
+                                    }
+                                }
                             }
                         }
                     }
@@ -1966,6 +1985,22 @@ fn render_virtual_listing(
     let tile_px = layout.tile_px;
     let tile_h = layout.tile_h;
     let visible_slice = layout.visible();
+    let preview_items: Vec<crate::state::PreviewItem> = layout
+        .entries
+        .iter()
+        .filter_map(|e| {
+            let preview_url = e.preview.as_ref()?;
+            Some(crate::state::PreviewItem {
+                name: e.name.clone(),
+                path: e.path.clone(),
+                size: e.size,
+                mtime: e.mtime,
+                preview_url: preview_url.clone(),
+                is_video: fmt::is_video(&e.name),
+                share_link: None,
+            })
+        })
+        .collect();
     rsx! {
         div {
             class: "table-wrap",
@@ -1985,12 +2020,12 @@ fn render_virtual_listing(
             if is_grid {
                 div { class: "tile-grid",
                     for entry in visible_slice.iter().cloned() {
-                        {tile(app, entry, selected, selection, tile_px, tile_h)}
+                        {tile(app, entry, selected, selection, tile_px, tile_h, &preview_items)}
                     }
                 }
             } else {
                 for entry in visible_slice.iter().cloned() {
-                    {row(app, entry, selected, selection, false)}
+                    {row(app, entry, selected, selection, false, &preview_items)}
                 }
             }
             if v_bot_px > 0.0 {
@@ -2122,12 +2157,39 @@ fn breadcrumbs(current: &str, app: &App) -> Element {
 /// One listing row. Clicking the name selects (ctrl/cmd toggles), double-clicking opens a
 /// folder or downloads a file; the checkbox is the explicit multi-select. In search mode a
 /// file also offers the way to its containing folder — a result is a place, not just a name.
+fn open_preview_modal(
+    entry: &Entry,
+    preview_url: &str,
+    siblings: &[crate::state::PreviewItem],
+) -> Modal {
+    if let Some(pos) = siblings.iter().position(|it| it.path == entry.path) {
+        Modal::Preview {
+            items: siblings.to_vec(),
+            index: pos,
+        }
+    } else {
+        Modal::Preview {
+            items: vec![crate::state::PreviewItem {
+                name: entry.name.clone(),
+                path: entry.path.clone(),
+                size: entry.size,
+                mtime: entry.mtime,
+                preview_url: preview_url.to_string(),
+                is_video: fmt::is_video(&entry.name),
+                share_link: None,
+            }],
+            index: 0,
+        }
+    }
+}
+
 fn row(
     app: &App,
     entry: Entry,
     selected: &[String],
     mut selection: Signal<Vec<String>>,
     search_mode: bool,
+    preview_items: &[crate::state::PreviewItem],
 ) -> Element {
     let is_sel = selected.contains(&entry.path);
     let icon = if entry.is_dir {
@@ -2159,6 +2221,8 @@ fn row(
     let entry_select = entry.clone();
     let mut app_preview = app.clone();
     let entry_preview = entry.clone();
+    let preview_items_open = preview_items.to_vec();
+    let preview_items_btn = preview_items.to_vec();
     let mut app_dl = app.clone();
     let entry_dl = entry.clone();
     let mut app_share = app.clone();
@@ -2209,15 +2273,8 @@ fn row(
                     if entry_open.is_dir {
                         app_open.navigate_drive(entry_open.path.clone());
                     } else if let Some(preview_url) = &entry_open.preview {
-                        app_open.modal.set(Modal::Preview {
-                            name: entry_open.name.clone(),
-                            path: entry_open.path.clone(),
-                            size: entry_open.size,
-                            mtime: entry_open.mtime,
-                            preview_url: preview_url.clone(),
-                            is_video: fmt::is_video(&entry_open.name),
-                            share_link: None,
-                        });
+                        let modal = open_preview_modal(&entry_open, preview_url, &preview_items_open);
+                        app_open.modal.set(modal);
                     } else {
                         app_open.modal.set(Modal::Download {
                             title: "Download file".to_string(),
@@ -2256,15 +2313,12 @@ fn row(
                         icon: "eye",
                         onclick: move |_| {
                             if let Some(preview_url) = &entry_preview.preview {
-                                app_preview.modal.set(Modal::Preview {
-                                    name: entry_preview.name.clone(),
-                                    path: entry_preview.path.clone(),
-                                    size: entry_preview.size,
-                                    mtime: entry_preview.mtime,
-                                    preview_url: preview_url.clone(),
-                                    is_video: fmt::is_video(&entry_preview.name),
-                                    share_link: None,
-                                });
+                                let modal = open_preview_modal(
+                                    &entry_preview,
+                                    preview_url,
+                                    &preview_items_btn,
+                                );
+                                app_preview.modal.set(modal);
                             }
                         },
                     }
@@ -2309,6 +2363,7 @@ fn tile(
     mut selection: Signal<Vec<String>>,
     tile_px: u32,
     tile_h: f64,
+    preview_items: &[crate::state::PreviewItem],
 ) -> Element {
     let is_sel = selected.contains(&entry.path);
     let icon = if entry.is_dir {
@@ -2370,6 +2425,8 @@ fn tile(
     let entry_open = entry.clone();
     let mut app_open = app.clone();
     let entry_preview = entry.clone();
+    let preview_items_open = preview_items.to_vec();
+    let preview_items_btn = preview_items.to_vec();
     let mut app_preview = app.clone();
 
     rsx! {
@@ -2396,15 +2453,8 @@ fn tile(
                 if entry_open.is_dir {
                     app_open.navigate_drive(entry_open.path.clone());
                 } else if let Some(preview_url) = &entry_open.preview {
-                    app_open.modal.set(Modal::Preview {
-                        name: entry_open.name.clone(),
-                        path: entry_open.path.clone(),
-                        size: entry_open.size,
-                        mtime: entry_open.mtime,
-                        preview_url: preview_url.clone(),
-                        is_video: fmt::is_video(&entry_open.name),
-                        share_link: None,
-                    });
+                    let modal = open_preview_modal(&entry_open, preview_url, &preview_items_open);
+                    app_open.modal.set(modal);
                 } else {
                     app_open.modal.set(Modal::Download {
                         title: "Download file".to_string(),
@@ -2433,15 +2483,12 @@ fn tile(
                         size: 13,
                         onclick: move |_| {
                             if let Some(preview_url) = &entry_preview.preview {
-                                app_preview.modal.set(Modal::Preview {
-                                    name: entry_preview.name.clone(),
-                                    path: entry_preview.path.clone(),
-                                    size: entry_preview.size,
-                                    mtime: entry_preview.mtime,
-                                    preview_url: preview_url.clone(),
-                                    is_video: fmt::is_video(&entry_preview.name),
-                                    share_link: None,
-                                });
+                                let modal = open_preview_modal(
+                                    &entry_preview,
+                                    preview_url,
+                                    &preview_items_btn,
+                                );
+                                app_preview.modal.set(modal);
                             }
                         },
                     }

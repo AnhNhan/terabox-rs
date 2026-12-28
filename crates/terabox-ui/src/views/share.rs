@@ -742,6 +742,26 @@ fn tree(
                 // Hoisted out of the rsx: an if-expression as a component prop inside a
                 // keyed for-loop element miscompiles in this alpha (key/pool ordering).
                 let caret = if is_open { "chevron-down" } else { "chevron-right" };
+                let sibling_items: Vec<crate::state::PreviewItem> = entries
+                    .iter()
+                    .filter_map(|it| {
+                        if it.is_dir {
+                            return None;
+                        }
+                        let url = it.preview.clone().or_else(|| it.thumb.clone())?;
+                        Some(crate::state::PreviewItem {
+                            name: it.name.clone(),
+                            path: it.path.clone(),
+                            size: it.size.unwrap_or(0),
+                            mtime: it.mtime,
+                            preview_url: url,
+                            is_video: fmt::is_video(&it.name),
+                            share_link: Some(link.to_string()),
+                        })
+                    })
+                    .collect();
+                let sibling_items_dbl = sibling_items.clone();
+                let sibling_items_eye = sibling_items;
                 rsx! {
                     div {
                         class: "tree-row",
@@ -757,15 +777,29 @@ fn tree(
                                     }
                                 }
                             } else if let Some(url) = preview_dbl.as_ref() {
-                                app_dbl.modal.set(Modal::Preview {
-                                    name: name_dbl.clone(),
-                                    path: path_preview_dbl.clone(),
-                                    size: size_val,
-                                    mtime: mtime_val,
-                                    preview_url: url.clone(),
-                                    is_video,
-                                    share_link: Some(link_dbl.clone()),
-                                });
+                                let p_key = path_preview_dbl.clone();
+                                let modal = if let Some(pos) =
+                                    sibling_items_dbl.iter().position(|it| it.path == p_key)
+                                {
+                                    Modal::Preview {
+                                        items: sibling_items_dbl.clone(),
+                                        index: pos,
+                                    }
+                                } else {
+                                    Modal::Preview {
+                                        items: vec![crate::state::PreviewItem {
+                                            name: name_dbl.clone(),
+                                            path: p_key,
+                                            size: size_val,
+                                            mtime: mtime_val,
+                                            preview_url: url.clone(),
+                                            is_video,
+                                            share_link: Some(link_dbl.clone()),
+                                        }],
+                                        index: 0,
+                                    }
+                                };
+                                app_dbl.modal.set(modal);
                             }
                         },
                         if e.is_dir {
@@ -811,15 +845,29 @@ fn tree(
                                     icon: "eye",
                                     onclick: move |evt: MouseEvent| {
                                         evt.stop_propagation();
-                                        app_eye.modal.set(Modal::Preview {
-                                            name: name_eye.clone(),
-                                            path: path_eye.clone(),
-                                            size: size_val,
-                                            mtime: mtime_val,
-                                            preview_url: preview_eye.clone(),
-                                            is_video,
-                                            share_link: Some(link_eye.clone()),
-                                        });
+                                        let p_key = path_eye.clone();
+                                        let modal = if let Some(pos) =
+                                            sibling_items_eye.iter().position(|it| it.path == p_key)
+                                        {
+                                            Modal::Preview {
+                                                items: sibling_items_eye.clone(),
+                                                index: pos,
+                                            }
+                                        } else {
+                                            Modal::Preview {
+                                                items: vec![crate::state::PreviewItem {
+                                                    name: name_eye.clone(),
+                                                    path: p_key,
+                                                    size: size_val,
+                                                    mtime: mtime_val,
+                                                    preview_url: preview_eye.clone(),
+                                                    is_video,
+                                                    share_link: Some(link_eye.clone()),
+                                                }],
+                                                index: 0,
+                                            }
+                                        };
+                                        app_eye.modal.set(modal);
                                     },
                                 }
                             }

@@ -378,6 +378,26 @@ pub struct AccountState {
 /// Every parameterised or destructive action opens one of these; the host renders whichever
 /// is set, and Escape or the overlay closes it.
 #[derive(Clone, PartialEq)]
+pub struct PreviewItem {
+    pub name: String,
+    pub path: String,
+    pub size: u64,
+    pub mtime: Option<u64>,
+    pub preview_url: String,
+    pub is_video: bool,
+    pub share_link: Option<String>,
+}
+
+/// Pure step helper for Preview lightbox navigation (clamps to `0..len`, no wrap-around).
+pub(crate) fn preview_step_index(index: usize, len: usize, delta: isize) -> usize {
+    if len == 0 {
+        return 0;
+    }
+    let last = (len - 1) as isize;
+    (index as isize + delta).clamp(0, last) as usize
+}
+
+#[derive(Clone, PartialEq)]
 pub enum Modal {
     None,
     Download {
@@ -418,13 +438,8 @@ pub enum Modal {
         profile: String,
     },
     Preview {
-        name: String,
-        path: String,
-        size: u64,
-        mtime: Option<u64>,
-        preview_url: String,
-        is_video: bool,
-        share_link: Option<String>,
+        items: Vec<PreviewItem>,
+        index: usize,
     },
     Dupes {
         dir: String,
@@ -1061,6 +1076,67 @@ impl App {
             prefs.last_drive_path.insert(profile, path.to_string());
             crate::prefs::save(&prefs);
             prefs_sig.set(prefs);
+        }
+    }
+
+    pub fn set_preview_retain_view(&self, retain: bool) {
+        let mut prefs_sig = self.prefs;
+        let mut prefs = prefs_sig.peek().clone();
+        if prefs.preview_retain_view != retain {
+            prefs.preview_retain_view = retain;
+            crate::prefs::save(&prefs);
+            prefs_sig.set(prefs);
+        }
+    }
+
+    pub fn set_preview_expanded(&self, expanded: bool) {
+        let mut prefs_sig = self.prefs;
+        let mut prefs = prefs_sig.peek().clone();
+        if prefs.preview_expanded != expanded {
+            prefs.preview_expanded = expanded;
+            crate::prefs::save(&prefs);
+            prefs_sig.set(prefs);
+        }
+    }
+
+    pub fn set_preview_full_res(&self, full_res: bool) {
+        let mut prefs_sig = self.prefs;
+        let mut prefs = prefs_sig.peek().clone();
+        if prefs.preview_full_res != full_res {
+            prefs.preview_full_res = full_res;
+            crate::prefs::save(&prefs);
+            prefs_sig.set(prefs);
+        }
+    }
+
+    pub fn set_preview_exif_detailed(&self, detailed: bool) {
+        let mut prefs_sig = self.prefs;
+        let mut prefs = prefs_sig.peek().clone();
+        if prefs.preview_exif_detailed != detailed {
+            prefs.preview_exif_detailed = detailed;
+            crate::prefs::save(&prefs);
+            prefs_sig.set(prefs);
+        }
+    }
+
+    /// Step the open Preview lightbox to the previous/next sibling without wrapping.
+    pub fn preview_step(&self, delta: isize) {
+        let mut modal = self.modal;
+        let next = match &*modal.peek() {
+            Modal::Preview { items, index } if !items.is_empty() => {
+                let target = preview_step_index(*index, items.len(), delta);
+                if target == *index {
+                    return;
+                }
+                Some(Modal::Preview {
+                    items: items.clone(),
+                    index: target,
+                })
+            }
+            _ => None,
+        };
+        if let Some(m) = next {
+            modal.set(m);
         }
     }
 
