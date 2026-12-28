@@ -570,6 +570,12 @@ async fn boot_client(mut app: App) {
             let cache_on = prefs::load().cache_listings;
             o.cache().set_enabled(cache_on);
             app.cache.set(Some(o.cache()));
+            let init_profile = o
+                .auth_list()
+                .ok()
+                .and_then(|list| list.into_iter().find(|p| p.active).map(|p| p.profile))
+                .unwrap_or_else(|| "default".to_string());
+            app.reset_drive_for_profile(&init_profile);
             app.boot_error.set(None);
             app.ops.set(Some(Arc::new(o)));
             app.refresh_account();

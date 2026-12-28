@@ -141,6 +141,7 @@ pub fn AccountsView() -> Element {
                                                 match ops.auth_switch(&pname) {
                                                     Ok(_) => {
                                                         app_switch.clear_thumb_caches();
+                                                        app_switch.reset_drive_for_profile(&pname);
                                                         app_switch.ok("Switched", format!("active account is now {pname}"));
                                                         app_switch.refresh_account();
                                                         app_switch.bump_drive();

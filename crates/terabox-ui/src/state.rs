@@ -736,7 +736,8 @@ impl App {
             h.1 = h.0.len() - 1;
         }
         let mut path = self.drive_path;
-        path.set(next);
+        path.set(next.clone());
+        self.save_last_drive_path(&next);
     }
 
     pub fn drive_back(&self) -> bool {
@@ -750,7 +751,8 @@ impl App {
             h.0[h.1].clone()
         };
         let mut path = self.drive_path;
-        path.set(target);
+        path.set(target.clone());
+        self.save_last_drive_path(&target);
         true
     }
 
@@ -765,8 +767,18 @@ impl App {
             h.0[h.1].clone()
         };
         let mut path = self.drive_path;
-        path.set(target);
+        path.set(target.clone());
+        self.save_last_drive_path(&target);
         true
+    }
+
+    /// Reset Back/Forward history and point the Drive view at `profile`'s saved folder (or `"/"`).
+    pub fn reset_drive_for_profile(&self, profile: &str) {
+        let target = self.prefs.peek().last_drive_path_for(profile);
+        let mut hist = self.drive_history;
+        hist.set((vec![target.clone()], 0));
+        let mut path = self.drive_path;
+        path.set(target);
     }
 
     pub fn can_drive_back(&self) -> bool {
@@ -994,6 +1006,62 @@ impl App {
         prefs.invoker_handover = on;
         crate::prefs::save(&prefs);
         prefs_sig.set(prefs);
+    }
+
+    pub fn set_drive_view_mode(&self, mode: &str) {
+        let mut prefs_sig = self.prefs;
+        let mut prefs = prefs_sig.peek().clone();
+        if prefs.drive_view_mode != mode {
+            prefs.drive_view_mode = mode.to_string();
+            crate::prefs::save(&prefs);
+            prefs_sig.set(prefs);
+        }
+    }
+
+    pub fn set_drive_tile_size(&self, size: u32) {
+        let clamped = size.clamp(96, 320);
+        let mut prefs_sig = self.prefs;
+        let mut prefs = prefs_sig.peek().clone();
+        if prefs.drive_tile_size != clamped {
+            prefs.drive_tile_size = clamped;
+            crate::prefs::save(&prefs);
+            prefs_sig.set(prefs);
+        }
+    }
+
+    pub fn set_drive_sort(&self, key: &str, desc: bool) {
+        let mut prefs_sig = self.prefs;
+        let mut prefs = prefs_sig.peek().clone();
+        if prefs.drive_sort_key != key || prefs.drive_sort_desc != desc {
+            prefs.drive_sort_key = key.to_string();
+            prefs.drive_sort_desc = desc;
+            crate::prefs::save(&prefs);
+            prefs_sig.set(prefs);
+        }
+    }
+
+    pub fn set_drive_natural_sort(&self, natural: bool) {
+        let mut prefs_sig = self.prefs;
+        let mut prefs = prefs_sig.peek().clone();
+        if prefs.drive_natural_sort != natural {
+            prefs.drive_natural_sort = natural;
+            crate::prefs::save(&prefs);
+            prefs_sig.set(prefs);
+        }
+    }
+
+    pub fn save_last_drive_path(&self, path: &str) {
+        if !path.starts_with('/') {
+            return;
+        }
+        let profile = self.active_profile();
+        let mut prefs_sig = self.prefs;
+        let mut prefs = prefs_sig.peek().clone();
+        if prefs.last_drive_path.get(&profile).map(String::as_str) != Some(path) {
+            prefs.last_drive_path.insert(profile, path.to_string());
+            crate::prefs::save(&prefs);
+            prefs_sig.set(prefs);
+        }
     }
 
     /// Active profile name, used to scope on-disk folder thumbnail cache entries.

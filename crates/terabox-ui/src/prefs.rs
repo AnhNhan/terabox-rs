@@ -1,6 +1,7 @@
 //! Small local preferences for the window (UI scale, listing-cache opt-in), kept beside the
 //! core config but owned by the UI crate. Plain TOML; nothing secret lives here.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -36,9 +37,43 @@ pub struct Prefs {
     /// off shared folder downloads (`download_share_items`) to the active profile (e.g. for
     /// premium download speed).
     pub invoker_handover: bool,
+    /// Saved Drive view layout: `"list"` or `"grid"`.
+    #[serde(default = "drive_view_mode_default")]
+    pub drive_view_mode: String,
+    /// Saved Drive grid tile size in pixels (clamped `96..=320`).
+    #[serde(default = "drive_tile_size_default")]
+    pub drive_tile_size: u32,
+    /// Saved Drive sort column: `"name"`, `"size"`, or `"modified"`.
+    #[serde(default = "drive_sort_key_default")]
+    pub drive_sort_key: String,
+    /// Saved Drive sort direction (`true` = descending).
+    #[serde(default)]
+    pub drive_sort_desc: bool,
+    /// Saved Drive natural-sort toggle for names (`file2` before `file10`).
+    #[serde(default = "drive_natural_sort_default")]
+    pub drive_natural_sort: bool,
+    /// Last visited Drive folder per account profile name.
+    #[serde(default)]
+    pub last_drive_path: BTreeMap<String, String>,
 }
 
 fn cache_listings_default() -> bool {
+    true
+}
+
+fn drive_view_mode_default() -> String {
+    "list".to_string()
+}
+
+fn drive_tile_size_default() -> u32 {
+    160
+}
+
+fn drive_sort_key_default() -> String {
+    "name".to_string()
+}
+
+fn drive_natural_sort_default() -> bool {
     true
 }
 
@@ -52,7 +87,24 @@ impl Default for Prefs {
             spans: None,
             wire_dump: false,
             invoker_handover: false,
+            drive_view_mode: drive_view_mode_default(),
+            drive_tile_size: drive_tile_size_default(),
+            drive_sort_key: drive_sort_key_default(),
+            drive_sort_desc: false,
+            drive_natural_sort: drive_natural_sort_default(),
+            last_drive_path: BTreeMap::new(),
         }
+    }
+}
+
+impl Prefs {
+    /// Return the saved Drive path for `profile`, falling back to `"/"`.
+    pub fn last_drive_path_for(&self, profile: &str) -> String {
+        self.last_drive_path
+            .get(profile)
+            .filter(|p| p.starts_with('/'))
+            .cloned()
+            .unwrap_or_else(|| "/".to_string())
     }
 }
 
@@ -144,6 +196,17 @@ mod tests {
         assert_eq!(legacy.spans, None);
         assert!(!legacy.wire_dump);
         assert!(!legacy.invoker_handover);
+        assert_eq!(legacy.drive_view_mode, "list");
+        assert_eq!(legacy.drive_tile_size, 160);
+        assert_eq!(legacy.drive_sort_key, "name");
+        assert!(!legacy.drive_sort_desc);
+        assert!(legacy.drive_natural_sort);
+        assert!(legacy.last_drive_path.is_empty());
+        assert_eq!(legacy.last_drive_path_for("default"), "/");
+
+        let mut last_drive_path = BTreeMap::new();
+        last_drive_path.insert("default".to_string(), "/Photos/2026".to_string());
+        last_drive_path.insert("work".to_string(), "relative-invalid".to_string());
 
         let full = Prefs {
             scale: Some(1.2),
@@ -153,9 +216,18 @@ mod tests {
             spans: Some(4),
             wire_dump: true,
             invoker_handover: true,
+            drive_view_mode: "grid".to_string(),
+            drive_tile_size: 224,
+            drive_sort_key: "modified".to_string(),
+            drive_sort_desc: true,
+            drive_natural_sort: false,
+            last_drive_path,
         };
         let encoded = toml::to_string(&full).expect("encode");
         let decoded: Prefs = toml::from_str(&encoded).expect("decode");
         assert_eq!(decoded, full);
+        assert_eq!(decoded.last_drive_path_for("default"), "/Photos/2026");
+        assert_eq!(decoded.last_drive_path_for("work"), "/");
+        assert_eq!(decoded.last_drive_path_for("missing"), "/");
     }
 }

@@ -88,10 +88,87 @@ enum SortKey {
     Modified,
 }
 
+impl SortKey {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::Size => "size",
+            Self::Modified => "modified",
+        }
+    }
+
+    fn from_pref(s: &str) -> Self {
+        match s {
+            "size" => Self::Size,
+            "modified" => Self::Modified,
+            _ => Self::Name,
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum ViewMode {
     List,
     Grid,
+}
+
+impl ViewMode {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::List => "list",
+            Self::Grid => "grid",
+        }
+    }
+
+    fn from_pref(s: &str) -> Self {
+        match s {
+            "grid" => Self::Grid,
+            _ => Self::List,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum TypeFilter {
+    All,
+    Folders,
+    Files,
+    Media,
+}
+
+impl TypeFilter {
+    fn label(self) -> &'static str {
+        match self {
+            Self::All => "All",
+            Self::Folders => "Folders",
+            Self::Files => "Files",
+            Self::Media => "Media",
+        }
+    }
+
+    fn matches(self, entry: &Entry) -> bool {
+        match self {
+            Self::All => true,
+            Self::Folders => entry.is_dir,
+            Self::Files => !entry.is_dir,
+            Self::Media => !entry.is_dir && is_media_name(&entry.name),
+        }
+    }
+}
+
+fn is_media_name(name: &str) -> bool {
+    let Some(ext) = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()) else {
+        return false;
+    };
+    matches!(
+        ext.as_str(),
+        // Images
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "svg" | "heic" | "heif" | "avif" | "tif" | "tiff"
+            // Videos
+            | "mp4" | "mkv" | "mov" | "avi" | "webm" | "flv" | "wmv" | "m4v" | "mpg" | "mpeg" | "ts" | "3gp"
+            // Audio
+            | "mp3" | "flac" | "wav" | "aac" | "m4a" | "ogg" | "opus" | "wma" | "aiff"
+    )
 }
 
 /// On-demand recursive file/folder/byte count for a folder in DriveView.
@@ -197,7 +274,14 @@ fn virtual_window(
 /// An unknown mtime sorts as oldest (`unwrap_or(0)`) — a date the API never reported must
 /// not outrank a real one. The needle is a case-insensitive substring of the name; an
 /// empty or whitespace-only needle keeps everything.
-fn prepare(entries: &[Entry], key: SortKey, desc: bool, natural: bool, needle: &str) -> Vec<Entry> {
+fn prepare(
+    entries: &[Entry],
+    key: SortKey,
+    desc: bool,
+    natural: bool,
+    needle: &str,
+    type_filter: TypeFilter,
+) -> Vec<Entry> {
     let mut out = entries.to_vec();
     out.sort_by(|a, b| {
         // The folder/file split is not part of the sort: direction never flips it.
@@ -213,6 +297,9 @@ fn prepare(entries: &[Entry], key: SortKey, desc: bool, natural: bool, needle: &
         let ord = if desc { ord.reverse() } else { ord };
         ord.then_with(|| cmp_name(&a.name, &b.name, natural))
     });
+    if type_filter != TypeFilter::All {
+        out.retain(|e| type_filter.matches(e));
+    }
     let needle = needle.trim().to_lowercase();
     if !needle.is_empty() {
         out.retain(|e| e.name.to_lowercase().contains(&needle));
@@ -314,6 +401,7 @@ fn compute_drive_layout(
     sort_desc: bool,
     name_natural: bool,
     filter: &str,
+    type_filter: TypeFilter,
     scale: f32,
     viewport: (f64, f64, f64),
     view_mode: ViewMode,
@@ -332,7 +420,14 @@ fn compute_drive_layout(
             None => cached_rows(),
         }
     };
-    let prepared = prepare(&painted, sort_key, sort_desc, name_natural, filter);
+    let prepared = prepare(
+        &painted,
+        sort_key,
+        sort_desc,
+        name_natural,
+        filter,
+        type_filter,
+    );
     let searching = matches!(search, Search::Ready { .. });
     let entries = match search {
         Search::Ready { rows, .. } => rows.clone(),
@@ -387,13 +482,15 @@ pub fn DriveView() -> Element {
     // The last dir the listing resource actually fetched: selection clears on navigation,
     // never on a refresh — a background or manual re-list must not wipe what the user picked.
     let mut last_listed = use_signal(String::new);
-    // Filter/sort are session-only display state; persistence is deferred by the design.
+    // Display preferences are initialized from persisted `ui.toml` prefs.
+    let prefs_init = app.prefs.peek().clone();
     let mut filter = use_signal(String::new);
-    let sort_key = use_signal(|| SortKey::Name);
-    let sort_desc = use_signal(|| false);
-    let name_natural = use_signal(|| true);
-    let mut view_mode = use_signal(|| ViewMode::List);
-    let mut tile_size = use_signal(|| 160u32);
+    let mut type_filter = use_signal(|| TypeFilter::All);
+    let sort_key = use_signal(move || SortKey::from_pref(&prefs_init.drive_sort_key));
+    let sort_desc = use_signal(move || prefs_init.drive_sort_desc);
+    let name_natural = use_signal(move || prefs_init.drive_natural_sort);
+    let mut view_mode = use_signal(move || ViewMode::from_pref(&prefs_init.drive_view_mode));
+    let mut tile_size = use_signal(move || prefs_init.drive_tile_size.clamp(96, 320));
     let mut count = use_signal(|| CountState::Idle);
     // Virtualization viewport state `(scroll_top, client_width, client_height)`.
     let mut viewport = use_signal(|| (0.0f64, 1000.0f64, 720.0f64));
@@ -424,6 +521,7 @@ pub fn DriveView() -> Element {
             force_sig.set(false);
             if last_listed.peek().clone() != dir {
                 selection.write().clear();
+                type_filter.set(TypeFilter::All);
                 if let CountState::Running { cancel, .. } = &*count.peek() {
                     cancel.cancel();
                 }
@@ -513,6 +611,27 @@ pub fn DriveView() -> Element {
                     // the refusal is named in core's words — never presented as the drive's answer.
                     if auth {
                         Load::Error(e.to_string(), e.hint().map(str::to_string), true)
+                    } else if !recently_renamed
+                        && dir != "/"
+                        && matches!(e, TeraBoxError::NoSuchPath(_))
+                        && {
+                            let h = app_load.drive_history.peek();
+                            h.0.len() == 1 && h.1 == 0
+                        }
+                    {
+                        let missing = dir.clone();
+                        app_load.save_last_drive_path("/");
+                        let mut hist = app_load.drive_history;
+                        hist.set((vec!["/".to_string()], 0));
+                        let mut path_sig = app_load.drive_path;
+                        path_sig.set("/".to_string());
+                        app_load.toast(
+                            crate::state::ToastKind::Info,
+                            "Folder not found",
+                            Some(format!("{missing} no longer exists — opened / instead.")),
+                        );
+                        loading_dir.set(None);
+                        return Load::Waiting;
                     } else {
                         match (served, &e) {
                             (Some(served), TeraBoxError::RateLimited { .. }) => Load::Cached {
@@ -544,6 +663,7 @@ pub fn DriveView() -> Element {
         sort_desc(),
         name_natural(),
         &filter(),
+        type_filter(),
         *app.scale.read(),
         viewport(),
         view_mode(),
@@ -594,6 +714,7 @@ pub fn DriveView() -> Element {
             sort_desc(),
             name_natural(),
             &filter(),
+            type_filter(),
             *app_pf.scale.read(),
             viewport(),
             view_mode(),
@@ -1239,11 +1360,32 @@ pub fn DriveView() -> Element {
                 }
             }
             if scope() == Scope::Folder {
+                div { class: "segmented",
+                    for chip in [TypeFilter::All, TypeFilter::Folders, TypeFilter::Files, TypeFilter::Media] {
+                        {
+                            let active = type_filter() == chip;
+                            let chip_class = if active { "seg on" } else { "seg" };
+                            rsx! {
+                                button {
+                                    class: "{chip_class}",
+                                    onclick: move |_| type_filter.set(chip),
+                                    "{chip.label()}"
+                                }
+                            }
+                        }
+                    }
+                }
                 div { style: "flex: 1",
                     TextInput { value: filter, placeholder: "Filter this folder…" }
                 }
-                if !filter().is_empty() {
-                    IconBtn { icon: "x", onclick: move |_| filter.set(String::new()) }
+                if !filter().is_empty() || type_filter() != TypeFilter::All {
+                    IconBtn {
+                        icon: "x",
+                        onclick: move |_| {
+                            filter.set(String::new());
+                            type_filter.set(TypeFilter::All);
+                        }
+                    }
                     span { class: "search-count", "{prepared.len()} of {painted.len()}" }
                 }
             } else {
@@ -1301,34 +1443,60 @@ pub fn DriveView() -> Element {
                         }
                     }
                     if view_mode() == ViewMode::Grid {
-                        div { class: "scale-ctl",
-                            button {
-                                class: "scale-btn",
-                                onclick: move |_| tile_size.set(tile_size().saturating_sub(32).max(96)),
-                                "−"
-                            }
-                            span { class: "scale-val", "{tile_size()}px" }
-                            button {
-                                class: "scale-btn",
-                                onclick: move |_| tile_size.set((tile_size() + 32).min(320)),
-                                "+"
+                        {
+                            let app_tminus = app.clone();
+                            let app_tplus = app.clone();
+                            rsx! {
+                                div { class: "scale-ctl",
+                                    button {
+                                        class: "scale-btn",
+                                        onclick: move |_| {
+                                            let next = tile_size().saturating_sub(32).max(96);
+                                            tile_size.set(next);
+                                            app_tminus.set_drive_tile_size(next);
+                                        },
+                                        "−"
+                                    }
+                                    span { class: "scale-val", "{tile_size()}px" }
+                                    button {
+                                        class: "scale-btn",
+                                        onclick: move |_| {
+                                            let next = (tile_size() + 32).min(320);
+                                            tile_size.set(next);
+                                            app_tplus.set_drive_tile_size(next);
+                                        },
+                                        "+"
+                                    }
+                                }
                             }
                         }
                     }
-                    div { class: "segmented",
-                        button {
-                            class: "seg",
-                            class: if view_mode() == ViewMode::List { "on" },
-                            style: "padding: 0.25rem 0.5rem; display: flex; align-items: center",
-                            onclick: move |_| view_mode.set(ViewMode::List),
-                            Icon { name: "list", size: 14 }
-                        }
-                        button {
-                            class: "seg",
-                            class: if view_mode() == ViewMode::Grid { "on" },
-                            style: "padding: 0.25rem 0.5rem; display: flex; align-items: center",
-                            onclick: move |_| view_mode.set(ViewMode::Grid),
-                            Icon { name: "grid", size: 14 }
+                    {
+                        let app_vlist = app.clone();
+                        let app_vgrid = app.clone();
+                        rsx! {
+                            div { class: "segmented",
+                                button {
+                                    class: "seg",
+                                    class: if view_mode() == ViewMode::List { "on" },
+                                    style: "padding: 0.25rem 0.5rem; display: flex; align-items: center",
+                                    onclick: move |_| {
+                                        view_mode.set(ViewMode::List);
+                                        app_vlist.set_drive_view_mode(ViewMode::List.as_str());
+                                    },
+                                    Icon { name: "list", size: 14 }
+                                }
+                                button {
+                                    class: "seg",
+                                    class: if view_mode() == ViewMode::Grid { "on" },
+                                    style: "padding: 0.25rem 0.5rem; display: flex; align-items: center",
+                                    onclick: move |_| {
+                                        view_mode.set(ViewMode::Grid);
+                                        app_vgrid.set_drive_view_mode(ViewMode::Grid.as_str());
+                                    },
+                                    Icon { name: "grid", size: 14 }
+                                }
+                            }
                         }
                     }
                 }
@@ -1686,14 +1854,23 @@ pub fn DriveView() -> Element {
                 // The folder has entries but the filter hides them all: say so, and
                 // offer the way back — an empty table would look like a broken listing.
                 let needle = filter().trim().to_string();
+                let active_type = type_filter();
+                let empty_sub = if needle.is_empty() && active_type != TypeFilter::All {
+                    format!("No {} in this folder.", active_type.label().to_lowercase())
+                } else {
+                    format!("Nothing in this folder matches “{needle}”.")
+                };
                 rsx! {
                     Empty {
                         icon: "info",
                         title: "No matches".to_string(),
-                        sub: format!("Nothing in this folder matches “{needle}”."),
+                        sub: empty_sub,
                         Btn {
                             icon: Some("x"),
-                            onclick: move |_| filter.set(String::new()),
+                            onclick: move |_| {
+                                filter.set(String::new());
+                                type_filter.set(TypeFilter::All);
+                            },
                             "Clear filter"
                         }
                     }
@@ -1832,6 +2009,11 @@ fn SortHead(
     sort_desc: Signal<bool>,
     mut name_natural: Signal<bool>,
 ) -> Element {
+    let app = use_context::<App>();
+    let app_name = app.clone();
+    let app_nat = app.clone();
+    let app_size = app.clone();
+    let app_date = app.clone();
     let active = sort_key();
     let desc = sort_desc();
     let natural = name_natural();
@@ -1845,7 +2027,7 @@ fn SortHead(
             div { class: "c-name",
                 button {
                     class: "th-btn",
-                    onclick: move |_| set_sort(sort_key, sort_desc, SortKey::Name),
+                    onclick: move |_| set_sort(&app_name, sort_key, sort_desc, SortKey::Name),
                     "Name"
                     span { "{name_arrow}" }
                 }
@@ -1853,21 +2035,24 @@ fn SortHead(
                     class: "th-pill",
                     class: if active == SortKey::Name { "on" },
                     onclick: move |_| {
-                        name_natural.toggle();
+                        let next_nat = !name_natural();
+                        name_natural.set(next_nat);
+                        app_nat.set_drive_natural_sort(next_nat);
                         sort_key.set(SortKey::Name);
+                        app_nat.set_drive_sort(SortKey::Name.as_str(), sort_desc());
                     },
                     "{mode_label}"
                 }
             }
             button {
                 class: "c-size th-btn",
-                onclick: move |_| set_sort(sort_key, sort_desc, SortKey::Size),
+                onclick: move |_| set_sort(&app_size, sort_key, sort_desc, SortKey::Size),
                 "Size"
                 span { "{size_arrow}" }
             }
             button {
                 class: "c-date th-btn",
-                onclick: move |_| set_sort(sort_key, sort_desc, SortKey::Modified),
+                onclick: move |_| set_sort(&app_date, sort_key, sort_desc, SortKey::Modified),
                 "Modified"
                 span { "{date_arrow}" }
             }
@@ -1878,14 +2063,17 @@ fn SortHead(
 
 /// The usual column contract: clicking the active key flips direction, a new key starts
 /// ascending.
-fn set_sort(mut key: Signal<SortKey>, mut desc: Signal<bool>, clicked: SortKey) {
-    if key() == clicked {
-        let d = desc();
-        desc.set(!d);
+fn set_sort(app: &App, mut key: Signal<SortKey>, mut desc: Signal<bool>, clicked: SortKey) {
+    let next_desc = if key() == clicked {
+        let d = !desc();
+        desc.set(d);
+        d
     } else {
         key.set(clicked);
         desc.set(false);
-    }
+        false
+    };
+    app.set_drive_sort(clicked.as_str(), next_desc);
 }
 
 /// The direction marker, on the active column only.
@@ -2300,7 +2488,8 @@ fn tile(
 #[cfg(test)]
 mod tests {
     use super::{
-        Entry, SortKey, cache_label, derived_head, derived_head_of, prepare, virtual_window,
+        Entry, SortKey, TypeFilter, cache_label, derived_head, derived_head_of, prepare,
+        virtual_window,
     };
 
     /// A cached picture's label must name the age and never the drive's authority: a window that
@@ -2393,7 +2582,7 @@ mod tests {
         for key in [SortKey::Name, SortKey::Size, SortKey::Modified] {
             for desc in [false, true] {
                 for natural in [false, true] {
-                    let out = prepare(&sample(), key, desc, natural, "");
+                    let out = prepare(&sample(), key, desc, natural, "", TypeFilter::All);
                     let files_at = out.iter().position(|e| !e.is_dir).unwrap_or(out.len());
                     assert!(out[..files_at].iter().all(|e| e.is_dir));
                     assert!(out[files_at..].iter().all(|e| !e.is_dir));
@@ -2405,12 +2594,19 @@ mod tests {
     #[test]
     fn name_sorts_case_insensitively_both_directions() {
         for natural in [false, true] {
-            let asc = prepare(&sample(), SortKey::Name, false, natural, "");
+            let asc = prepare(
+                &sample(),
+                SortKey::Name,
+                false,
+                natural,
+                "",
+                TypeFilter::All,
+            );
             assert_eq!(
                 names(&asc),
                 ["Alpha", "zeta", "alpha.txt", "beta.txt", "gamma.bin"]
             );
-            let desc = prepare(&sample(), SortKey::Name, true, natural, "");
+            let desc = prepare(&sample(), SortKey::Name, true, natural, "", TypeFilter::All);
             assert_eq!(
                 names(&desc),
                 ["zeta", "Alpha", "gamma.bin", "beta.txt", "alpha.txt"]
@@ -2426,7 +2622,7 @@ mod tests {
             entry("img (100).JPG", false, 10, None),
             entry("img (1).JPG", false, 10, None),
         ];
-        let nat_asc = prepare(&numbered, SortKey::Name, false, true, "");
+        let nat_asc = prepare(&numbered, SortKey::Name, false, true, "", TypeFilter::All);
         assert_eq!(
             names(&nat_asc),
             [
@@ -2436,7 +2632,7 @@ mod tests {
                 "img (100).JPG"
             ]
         );
-        let nat_desc = prepare(&numbered, SortKey::Name, true, true, "");
+        let nat_desc = prepare(&numbered, SortKey::Name, true, true, "", TypeFilter::All);
         assert_eq!(
             names(&nat_desc),
             [
@@ -2446,7 +2642,7 @@ mod tests {
                 "img (1).JPG"
             ]
         );
-        let lexi_asc = prepare(&numbered, SortKey::Name, false, false, "");
+        let lexi_asc = prepare(&numbered, SortKey::Name, false, false, "", TypeFilter::All);
         assert_eq!(
             names(&lexi_asc),
             [
@@ -2460,7 +2656,7 @@ mod tests {
 
     #[test]
     fn size_desc_ties_break_by_name_ascending() {
-        let out = prepare(&sample(), SortKey::Size, true, true, "");
+        let out = prepare(&sample(), SortKey::Size, true, true, "", TypeFilter::All);
         // The folders tie at size 0: name ascending even though the key is descending.
         assert_eq!(
             names(&out),
@@ -2470,12 +2666,26 @@ mod tests {
 
     #[test]
     fn an_unknown_mtime_sorts_as_oldest() {
-        let asc = prepare(&sample(), SortKey::Modified, false, true, "");
+        let asc = prepare(
+            &sample(),
+            SortKey::Modified,
+            false,
+            true,
+            "",
+            TypeFilter::All,
+        );
         assert_eq!(
             names(&asc),
             ["zeta", "Alpha", "gamma.bin", "alpha.txt", "beta.txt"]
         );
-        let desc = prepare(&sample(), SortKey::Modified, true, true, "");
+        let desc = prepare(
+            &sample(),
+            SortKey::Modified,
+            true,
+            true,
+            "",
+            TypeFilter::All,
+        );
         assert_eq!(
             names(&desc),
             ["Alpha", "zeta", "beta.txt", "alpha.txt", "gamma.bin"]
@@ -2484,21 +2694,39 @@ mod tests {
 
     #[test]
     fn the_filter_is_a_case_insensitive_substring_of_the_name() {
-        let out = prepare(&sample(), SortKey::Name, false, true, "ALPHA");
+        let out = prepare(
+            &sample(),
+            SortKey::Name,
+            false,
+            true,
+            "ALPHA",
+            TypeFilter::All,
+        );
         assert_eq!(names(&out), ["Alpha", "alpha.txt"]);
     }
 
     #[test]
     fn filter_and_sort_combine_with_folders_still_first() {
-        let out = prepare(&sample(), SortKey::Size, true, true, "TA");
+        let out = prepare(&sample(), SortKey::Size, true, true, "TA", TypeFilter::All);
         assert_eq!(names(&out), ["zeta", "beta.txt"]);
     }
 
     #[test]
     fn an_empty_or_whitespace_needle_keeps_everything() {
-        assert_eq!(prepare(&sample(), SortKey::Name, false, true, "").len(), 5);
         assert_eq!(
-            prepare(&sample(), SortKey::Name, false, true, "   ").len(),
+            prepare(&sample(), SortKey::Name, false, true, "", TypeFilter::All).len(),
+            5
+        );
+        assert_eq!(
+            prepare(
+                &sample(),
+                SortKey::Name,
+                false,
+                true,
+                "   ",
+                TypeFilter::All
+            )
+            .len(),
             5
         );
     }
@@ -2515,5 +2743,72 @@ mod tests {
         assert_eq!(start % 5, 0);
         assert!(start > 200 && end < 320);
         assert!(top > 0.0 && bot > 0.0);
+    }
+
+    #[test]
+    fn type_filter_partitions_entries_and_detects_media() {
+        let items = vec![
+            entry("Photos", true, 0, None),
+            entry("vacay.JPG", false, 100, None),
+            entry("clip.mp4", false, 200, None),
+            entry("song.flac", false, 300, None),
+            entry("notes.txt", false, 50, None),
+            entry("movie.mp4", true, 0, None), // folder named like media stays a folder
+        ];
+        assert_eq!(
+            names(&prepare(
+                &items,
+                SortKey::Name,
+                false,
+                true,
+                "",
+                TypeFilter::Folders
+            )),
+            ["movie.mp4", "Photos"]
+        );
+        assert_eq!(
+            names(&prepare(
+                &items,
+                SortKey::Name,
+                false,
+                true,
+                "",
+                TypeFilter::Files
+            )),
+            ["clip.mp4", "notes.txt", "song.flac", "vacay.JPG"]
+        );
+        assert_eq!(
+            names(&prepare(
+                &items,
+                SortKey::Name,
+                false,
+                true,
+                "",
+                TypeFilter::Media
+            )),
+            ["clip.mp4", "song.flac", "vacay.JPG"]
+        );
+        assert_eq!(
+            names(&prepare(
+                &items,
+                SortKey::Name,
+                false,
+                true,
+                "clip",
+                TypeFilter::Media
+            )),
+            ["clip.mp4"]
+        );
+        assert!(
+            prepare(
+                &items,
+                SortKey::Name,
+                false,
+                true,
+                "notes",
+                TypeFilter::Media
+            )
+            .is_empty()
+        );
     }
 }
