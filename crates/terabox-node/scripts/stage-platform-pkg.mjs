@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Stages a platform-specific npm package directory for @terabox-rs/terabox-node-<platform>.
+// Stages a platform-specific npm package directory for @han-media-space/terabox-node-<platform>.
 // Usage: node scripts/stage-platform-pkg.mjs <platform-key> <binary-path> <out-dir> <version>
 
 import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -31,9 +31,9 @@ mkdirSync(outDir, { recursive: true });
 copyFileSync(binaryPath, join(outDir, nodeFilename));
 
 const pkg = {
-  name: `@terabox-rs/terabox-node-${key}`,
+  name: `@han-media-space/terabox-node-${key}`,
   version,
-  description: `Prebuilt native Node-API binary for @terabox-rs/terabox-node (${key})`,
+  description: `Prebuilt native Node-API binary for @han-media-space/terabox-node (${key})`,
   main: nodeFilename,
   files: [nodeFilename],
   os: meta.os,
@@ -42,7 +42,7 @@ const pkg = {
   license: 'MIT OR Apache-2.0',
   repository: {
     type: 'git',
-    url: 'https://github.com/AnhNhan/terabox-rs.git',
+    url: 'https://git.nellman.net/han-media-space/terabox-rs.git',
     directory: 'crates/terabox-node',
   },
 };

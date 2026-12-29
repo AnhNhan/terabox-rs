@@ -1,5 +1,5 @@
 {
-  "name": "@terabox-rs/terabox-node",
+  "name": "@han-media-space/terabox-node",
   "version": "0.10.2",
   "description": "Native Node.js (Node-API) bindings for terabox-rs — move files in and out of a TeraBox drive without the Electron desktop app",
   "main": "index.js",
@@ -15,15 +15,15 @@
   "license": "MIT OR Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/AnhNhan/terabox-rs.git",
+    "url": "https://git.nellman.net/han-media-space/terabox-rs.git",
     "directory": "crates/terabox-node"
   },
   "optionalDependencies": {
-    "@terabox-rs/terabox-node-linux-x64-gnu": "0.10.2",
-    "@terabox-rs/terabox-node-linux-arm64-gnu": "0.10.2",
-    "@terabox-rs/terabox-node-linux-x64-musl": "0.10.2",
-    "@terabox-rs/terabox-node-linux-arm64-musl": "0.10.2",
-    "@terabox-rs/terabox-node-win32-x64-msvc": "0.10.2"
+    "@han-media-space/terabox-node-linux-x64-gnu": "0.10.2",
+    "@han-media-space/terabox-node-linux-arm64-gnu": "0.10.2",
+    "@han-media-space/terabox-node-linux-x64-musl": "0.10.2",
+    "@han-media-space/terabox-node-linux-arm64-musl": "0.10.2",
+    "@han-media-space/terabox-node-win32-x64-msvc": "0.10.2"
   },
   "scripts": {
     "test": "node --test test.mjs"

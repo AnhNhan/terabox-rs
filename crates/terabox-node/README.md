@@ -1,25 +1,26 @@
-# `@terabox-rs/terabox-node`
+# `@han-media-space/terabox-node`
 
 Native Node.js (Node-API / `napi-rs`) bindings for `terabox-core` — move files in and out of a TeraBox drive in-process, with zero Electron or OpenSSL dependencies.
 
 ## Supported Prebuilt Platforms
 
-- Linux x64 glibc (`@terabox-rs/terabox-node-linux-x64-gnu` — Debian 12+ / Ubuntu 22.04+ / NixOS)
-- Linux arm64 glibc (`@terabox-rs/terabox-node-linux-arm64-gnu` — Debian 12+ / Ubuntu 22.04+)
-- Linux x64 musl (`@terabox-rs/terabox-node-linux-x64-musl` — Alpine Linux)
-- Linux arm64 musl (`@terabox-rs/terabox-node-linux-arm64-musl` — Alpine Linux)
-- Windows x64 (`@terabox-rs/terabox-node-win32-x64-msvc`)
+- Linux x64 glibc (`@han-media-space/terabox-node-linux-x64-gnu` — Debian 12+ / Ubuntu 22.04+ / NixOS)
+- Linux arm64 glibc (`@han-media-space/terabox-node-linux-arm64-gnu` — Debian 12+ / Ubuntu 22.04+)
+- Linux x64 musl (`@han-media-space/terabox-node-linux-x64-musl` — Alpine Linux)
+- Linux arm64 musl (`@han-media-space/terabox-node-linux-arm64-musl` — Alpine Linux)
+- Windows x64 (`@han-media-space/terabox-node-win32-x64-msvc`)
 
-## Install
+## Install (GitLab npm registry)
 
 ```bash
-npm install @terabox-rs/terabox-node
+npm config set @han-media-space:registry https://git.nellman.net/api/v4/packages/npm/
+npm install @han-media-space/terabox-node
 ```
 
 ## Usage
 
 ```js
-const { TeraBoxClient, TeraBoxError } = require('@terabox-rs/terabox-node');
+const { TeraBoxClient, TeraBoxError } = require('@han-media-space/terabox-node');
 
 const client = await TeraBoxClient.create({
   configDir: '/var/lib/terabox/config',

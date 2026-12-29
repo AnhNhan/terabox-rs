@@ -40,14 +40,14 @@ function platformKey() {
     return 'win32-x64-msvc';
   }
   throw new Error(
-    `Unsupported platform for @terabox-rs/terabox-node: ${platform}/${arch}`
+    `Unsupported platform for @han-media-space/terabox-node: ${platform}/${arch}`
   );
 }
 
 function loadNativeBinding() {
   const key = platformKey();
   const binaryName = `terabox-node.${key}.node`;
-  const pkgName = `@terabox-rs/terabox-node-${key}`;
+  const pkgName = `@han-media-space/terabox-node-${key}`;
   const candidates = [
     process.env.TERABOX_NODE_BINARY,
     join(__dirname, binaryName),
@@ -80,7 +80,7 @@ function loadNativeBinding() {
   }
 
   throw new Error(
-    `Failed to load native binding for @terabox-rs/terabox-node (${pkgName} / ${binaryName}).` +
+    `Failed to load native binding for @han-media-space/terabox-node (${pkgName} / ${binaryName}).` +
       (lastErr ? ` Cause: ${lastErr.message}` : '')
   );
 }
