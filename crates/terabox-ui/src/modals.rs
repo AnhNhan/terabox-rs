@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use dioxus_native::prelude::dioxus_core::spawn_forever;
+use dioxus_native::prelude::dioxus_vdom::spawn_forever;
 use dioxus_native::prelude::*;
 use terabox_core::ops::{DEFAULT_SAVE_TO, DupeGroup, Entry, Fetch, ShareCreate, find_dupes};
 
@@ -1453,7 +1453,7 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
             }
             let ops = ops.clone();
             let app_ins = app_pf.clone();
-            dioxus_native::prelude::dioxus_core::spawn_forever(async move {
+            dioxus_native::prelude::dioxus_vdom::spawn_forever(async move {
                 if let Ok(uri) = ops.fetch_thumbnail(&u).await {
                     app_ins.insert_thumb(u, uri);
                 }

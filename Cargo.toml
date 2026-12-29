@@ -46,15 +46,14 @@ indicatif = "0.18"
 # app is built with plain cargo, not `dx serve`. `net` is off and `data-uri` is on: blitz-net
 # would drag native-tls/OpenSSL into a rustls-only project, and the only subresources this
 # app loads (bundled fonts, captcha images) are data URIs. The tokio runtime is the app's own.
-dioxus-native = { version = "=0.8.0-alpha.3", default-features = false, features = [
+dioxus-native = { version = "=0.8.0-alpha.4", default-features = false, features = [
     "accessibility",
     "data-uri",
     "html",
     "svg",
     "system-fonts",
-    "clipboard",
     "file-dialog",
-    "vello-hybrid",
+    "vello-gpu",
     "woff",
     "text-transform-icu",
     "apple-font-embolden",
@@ -86,9 +85,10 @@ debug = "line-tables-only"
 [profile.dev.package."*"]
 opt-level = 2
 
-# blitz-dom 0.3.0-beta.4 disagrees with the pinned dioxus-native about nodes that were just
-# dropped: it panics hit-testing them (a folder listing mounting under the pointer), and its flush
-# indexes the slab for every title, stylesheet and form control the batch deallocated. The vendor is
-# the pinned release plus the three targeted fixes vendor/README.md lists — removal condition there.
+# blitz-dom 0.3.0-beta.6 disagrees with the pinned dioxus-native about nodes that were just
+# dropped: its flush indexes the slab for every title, stylesheet and form control the batch
+# deallocated, and it still does not clip hit-testing of scroll-container children to the visible
+# box. The vendor is the pinned release plus the two remaining targeted fixes vendor/README.md
+# lists — removal condition there.
 [patch.crates-io]
 blitz-dom = { path = "vendor/blitz-dom" }

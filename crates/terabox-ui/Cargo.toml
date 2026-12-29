@@ -32,6 +32,6 @@ tracing-subscriber = { workspace = true }
 [dev-dependencies]
 # Headless Dioxus Native DOM + wiremock for end-to-end UI tests without a window or network.
 # Every crate below is already in the workspace lockfile.
-blitz-dom = { version = "0.3.0-beta.4", default-features = false }
-blitz-traits = "0.3.0-beta.4"
+blitz-dom = { version = "0.3.0-beta.6", default-features = false }
+blitz-traits = "0.3.0-beta.6"
 wiremock = "0.6"

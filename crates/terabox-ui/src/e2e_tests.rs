@@ -19,8 +19,8 @@ use blitz_traits::events::{
     MouseEventButtons, Point, PointerCoords, PointerDetails, UiEvent,
 };
 use blitz_traits::shell::{ColorScheme, Viewport};
-use dioxus_native::prelude::dioxus_core::{ElementId, ScopeId, VirtualDom};
 use dioxus_native::prelude::dioxus_html::PlatformEventData;
+use dioxus_native::prelude::dioxus_vdom::{ElementId, ScopeId, VirtualDom};
 use dioxus_native::prelude::document::NoOpDocument;
 use dioxus_native::prelude::keyboard_types::{Code, Key, Location, Modifiers, NamedKey};
 use dioxus_native::prelude::*;
@@ -392,7 +392,7 @@ impl Harness {
             let data = synthetic_click_event(node, Modifiers::empty());
             (elem_id, data)
         };
-        let event = dioxus_native::prelude::dioxus_core::Event::new(
+        let event = dioxus_native::prelude::dioxus_vdom::Event::new(
             Rc::new(PlatformEventData::new(data)) as Rc<dyn Any>,
             true,
         );
@@ -410,7 +410,7 @@ impl Harness {
             dioxus_id_of(&inner, id).expect("dioxus id for input")
         };
         let data = synthetic_form_event(value, vec![]);
-        let event = dioxus_native::prelude::dioxus_core::Event::new(
+        let event = dioxus_native::prelude::dioxus_vdom::Event::new(
             Rc::new(PlatformEventData::new(data)) as Rc<dyn Any>,
             true,
         );
@@ -451,7 +451,7 @@ fn pointer_event(
     buttons: MouseEventButtons,
 ) -> BlitzPointerEvent {
     BlitzPointerEvent {
-        id: BlitzPointerId::Mouse,
+        id: BlitzPointerId::mouse(),
         is_primary: true,
         coords: PointerCoords {
             page_x: x,

@@ -1,55 +1,7 @@
---- a/src/layout/paint_tree.rs
-+++ b/src/layout/paint_tree.rs
-@@ -143,8 +143,8 @@ impl StackingContext {
-             return cached;
-         }
- 
--        let child_rect = |child: &HoistedPaintChild| -> Rect<f32> {
--            let node = &tree[child.node_id];
-+        let child_rect = |child: &HoistedPaintChild| -> Option<Rect<f32>> {
-+            let node = tree.get(child.node_id)?;
-             let position = child.position(tree, sc_root_id);
-             let location = node.final_layout().location;
-             let mut overflow = *node.scrollable_overflow();
-@@ -153,24 +153,23 @@ impl StackingContext {
-             }
-             let left = position.x + location.x;
-             let top = position.y + location.y;
--            Rect {
-+            Some(Rect {
-                 left: left + (overflow.x0 / scale) as f32,
-                 top: top + (overflow.y0 / scale) as f32,
-                 right: left + (overflow.x1 / scale) as f32,
-                 bottom: top + (overflow.y1 / scale) as f32,
--            }
-+            })
-         };
- 
--        let mut area = Rect::ZERO;
--        if let Some((first, rest)) = self.children.split_first() {
--            area = child_rect(first);
--            for child in rest {
--                let pos = child_rect(child);
--                area.left = area.left.min(pos.left);
--                area.top = area.top.min(pos.top);
--                area.right = area.right.max(pos.right);
--                area.bottom = area.bottom.max(pos.bottom);
--            }
-+        // Children dropped by a DOM mutation since the last `resolve` yield
-+        // `None` and are left out, like hit testing skips them.
-+        let mut rects = self.children.iter().filter_map(child_rect);
-+        let mut area = rects.next().unwrap_or(Rect::ZERO);
-+        for pos in rects {
-+            area.left = area.left.min(pos.left);
-+            area.top = area.top.min(pos.top);
-+            area.right = area.right.max(pos.right);
-+            area.bottom = area.bottom.max(pos.bottom);
-         }
-         self.hoisted_content_bbox.set((generation, area));
-         area
---- a/src/mutator.rs
-+++ b/src/mutator.rs
-@@ -881,18 +881,32 @@ impl<'doc> DocumentMutator<'doc> {
+diff -ruN /tmp/blitz-check/blitz-dom-0.3.0-beta.6/src/mutator.rs vendor/blitz-dom/src/mutator.rs
+--- a/src/mutator.rs	2006-07-24 03:21:28.000000000 +0200
++++ b/src/mutator.rs	2026-12-29 03:14:24.761325165 +0100
+@@ -1133,18 +1133,32 @@
              self.doc.has_canvas = self.doc.compute_has_canvas();
          }
  
@@ -86,10 +38,10 @@
          }
  
          #[cfg(feature = "autofocus")]
-@@ -1365,7 +1379,10 @@ mod test {
- 
+@@ -1646,7 +1660,10 @@
      use blitz_traits::shell::{ColorScheme, ShellProvider, Viewport};
  
+     use super::{DocumentMutator, NodeId};
 -    use crate::{Attribute, BaseDocument, DocumentConfig, ElementData, NodeData, qual_name};
 +    use crate::{
 +        Attribute, BaseDocument, DocumentConfig, ElementData, NodeData, QualName, qual_name,
@@ -97,10 +49,10 @@
 +    use markup5ever::{LocalName, ns};
  
      #[test]
-     fn media_type_defaults_to_screen() {
-@@ -1815,4 +1832,85 @@ mod test {
-             assert_eq!(after_remove.read_with(&guard).declarations().len(), 1);
-         }
+     fn unresolvable_relative_urls_are_skipped() {
+@@ -3083,4 +3100,85 @@
+             },
+         );
      }
 +
 +    /// The tags `DocumentMutator` tracks in `form_nodes` when it mounts an element.
@@ -184,28 +136,19 @@
 +        assert!(document.get_node(dropped_id).is_none());
 +    }
  }
---- a/src/node/node.rs
-+++ b/src/node/node.rs
-@@ -1361,6 +1361,10 @@ impl Node {
-     ///    - The result of recursively calling child.hit() on the the child element that is
-     ///      positioned at that position if there is one.
-     ///
-+    /// Hit testing may run between a DOM mutation and the next `resolve`, so the
-+    /// paint lists and inline layouts it walks can still name nodes the mutation
-+    /// dropped; those are skipped.
-+    ///
-     /// TODO: z-index
-     /// (If multiple children are positioned at the position then a random one will be recursed into)
-     pub fn hit(&self, x: f32, y: f32, scale: f64) -> Option<HitResult> {
-@@ -1406,6 +1410,25 @@ impl Node {
+diff -ruN /tmp/blitz-check/blitz-dom-0.3.0-beta.6/src/node/node.rs vendor/blitz-dom/src/node/node.rs
+--- a/src/node/node.rs	2006-07-24 03:21:28.000000000 +0200
++++ b/src/node/node.rs	2026-12-29 03:14:24.805325830 +0100
+@@ -1505,6 +1505,26 @@
              y = (p.y / scale) as f32;
          }
  
 +        // terabox-rs vendor fix: clip hit-testing to a scroll container's *visible* box.
-+        // Upstream beta.4 grows the hit bounds by the scroll offset, so rows scrolled out
-+        // of view still win clicks in the chrome above/below the container (the toolbar and
-+        // selection bar became unclickable once the list scrolled). Restrict clipping nodes
-+        // to their laid-out box, in parent-relative (unscrolled) coordinates.
++        // Upstream still hits children outside the visible box when overflow != visible,
++        // so rows scrolled out of view still win clicks in the chrome above/below the
++        // container (the toolbar and selection bar became unclickable once the list
++        // scrolled). Restrict clipping nodes to their laid-out box, in parent-relative
++        // (unscrolled) coordinates.
 +        if let Some(style) = self.primary_styles() {
 +            use style::values::computed::Overflow;
 +            let clips = !matches!(style.clone_overflow_x(), Overflow::Visible)
@@ -221,69 +164,5 @@
 +        }
 +
          let size = self.final_layout().size;
-         let matches_self = !(x < 0.0
+         let matches_self = !(x < self.scroll_offset().x as f32
              || x > size.width + self.scroll_offset().x as f32
-@@ -1465,13 +1488,13 @@ impl Node {
-         if matches_hoisted_content {
-             if let Some(hoisted) = &self.stacking_context {
-                 for hoisted_child in hoisted.pos_z_hoisted_children().rev() {
-+                    let Some(child) = self.tree().get(hoisted_child.node_id) else {
-+                        continue;
-+                    };
-                     let pos = hoisted_child.position(self.tree(), self.id);
-                     let x = x - pos.x;
-                     let y = y - pos.y;
--                    if let Some(hit) = self
--                        .with(hoisted_child.node_id)
--                        .hit_inner(x, y, scale, scrollbar)
--                    {
-+                    if let Some(hit) = child.hit_inner(x, y, scale, scrollbar) {
-                         return Some(hit);
-                     }
-                 }
-@@ -1480,7 +1503,9 @@ impl Node {
- 
-         // Call `.hit()` on each child in turn. If any return `Some` then return that value. Else return `Some(self.id).
-         for child_id in self.paint_children.borrow().iter().flatten().rev() {
--            let child = self.with(*child_id);
-+            let Some(child) = self.tree().get(*child_id) else {
-+                continue;
-+            };
-             let child_position = child.taffy_position();
-             let mut child_x = x;
-             let mut child_y = y;
-@@ -1512,13 +1537,13 @@ impl Node {
-         if matches_hoisted_content {
-             if let Some(hoisted) = &self.stacking_context {
-                 for hoisted_child in hoisted.neg_z_hoisted_children().rev() {
-+                    let Some(child) = self.tree().get(hoisted_child.node_id) else {
-+                        continue;
-+                    };
-                     let pos = hoisted_child.position(self.tree(), self.id);
-                     let x = x - pos.x;
-                     let y = y - pos.y;
--                    if let Some(hit) = self
--                        .with(hoisted_child.node_id)
--                        .hit_inner(x, y, scale, scrollbar)
--                    {
-+                    if let Some(hit) = child.hit_inner(x, y, scale, scrollbar) {
-                         return Some(hit);
-                     }
-                 }
-@@ -1537,11 +1562,11 @@ impl Node {
-                     Cluster::from_point_exact(layout, x * scale, y * scale)
-                 {
-                     let node_id = cluster.style().brush.id;
--                    let text_pointer_events_none = self
--                        .with(node_id)
--                        .primary_styles()
--                        .is_some_and(|style| style.clone_pointer_events() == PointerEvents::None);
--                    if !text_pointer_events_none {
-+                    if let Some(text_node) = self.tree().get(node_id)
-+                        && !text_node.primary_styles().is_some_and(|style| {
-+                            style.clone_pointer_events() == PointerEvents::None
-+                        })
-+                    {
-                         return Some(HitResult {
-                             node_id,
-                             x,

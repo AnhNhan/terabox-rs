@@ -26,37 +26,25 @@ and owns nothing the service decides: every capability is a `terabox_core::ops` 
 
 ## Renderer pin and the vendored fix
 
-The renderer is `dioxus-native =0.8.0-alpha.3`, which pins `blitz-dom =0.3.0-beta.4`. That beta
-disagrees with the wrapper about nodes that were just dropped. It panics hit-testing a node dropped
-since the last resolve — moving the pointer over a window whose DOM just changed (a folder listing
-mounting) crashes the app. Reproduced live on a 136-entry folder. And it panics its mutation flush on
-a node the wrapper has already deallocated, which killed the window a second or two after boot.
+The renderer is `dioxus-native =0.8.0-alpha.4`, which pins `blitz-dom =0.3.0-beta.6`. Upstream
+`beta.6` absorbed PR #1244 (skipping dropped nodes during hit testing), but two disagreements with
+`dioxus-native-dom` remain, so `vendor/blitz-dom` is still the pinned beta.6 plus two targeted fixes
+(combined patch at `vendor/blitz-dom-hit-test.patch`, `git apply -p1` inside the crate;
+`vendor/README.md` carries the per-fix detail and the removal condition):
 
-`vendor/blitz-dom` is the pinned beta.4 plus three targeted fixes (combined patch at
-`vendor/blitz-dom-hit-test.patch`, `git apply -p1` inside the crate; `vendor/README.md` carries the
-per-fix detail and the removal condition):
+1. A local hit-test scroll-clip fix: beta.6 still hit-tests children of `overflow != visible`
+   containers outside their visible box, so scrolled-out rows stole clicks from the toolbar and the
+   multi-select bar. Clipping nodes are now restricted to their laid-out box.
+2. A local flush-liveness fix. Dioxus PR #5911 makes `dioxus-native-dom` deallocate the nodes Dioxus
+   removes, while beta.6's `DocumentMutator::flush` still drains `title_node`, `style_nodes` and
+   `form_nodes` and indexes the slab directly, so a control mounted and dropped in one batch
+   panicked `invalid SlotMap key used` on the next flush. **Required behaviour:** unmounting a form
+   control, a `<title>`, or a `<style>` never takes the window down — the dead id's deferred work is
+   skipped, because a dropped node has no title, stylesheet, or form owner left to resolve, and
+   every live id in the same batch is still processed. Pinned by regression tests in the vendored
+   `mutator.rs`.
 
-1. Upstream `f102663` ("Skip nodes dropped since the last resolve during hit testing", PR #1244):
-   stops a panic when the pointer moves over a freshly mounted listing.
-2. A local hit-test scroll-clip fix: beta.4 grows a scroll container's hit bounds by its scroll
-   offset and never clips children to the visible box, so scrolled-out rows stole clicks from the
-   toolbar and the multi-select bar. Clipping nodes are now restricted to their laid-out box.
-3. A local flush-liveness fix. Dioxus PR #5911 — already inside this pin — makes
-   `dioxus-native-dom` deallocate the nodes Dioxus removes, while beta.4's `DocumentMutator::flush`
-   still drains `title_node`, `style_nodes` and `form_nodes` and indexes the slab directly, so a
-   control mounted and dropped in one batch panicked `invalid SlotMap key used` on the next flush.
-   **Required behaviour:** unmounting a form control, a `<title>`, or a `<style>` never takes the
-   window down — the dead id's deferred work is skipped, because a dropped node has no title,
-   stylesheet, or form owner left to resolve, and every live id in the same batch is still
-   processed. Pinned by regression tests in the vendored `mutator.rs`. Neither half of the
-   disagreement is wrong, so the fix is vendored rather than pushed into the wrapper; and there is
-   nothing to wait for — `dioxus-native 0.8.0-alpha.3` and `blitz-dom 0.3.0-beta.4` are the newest
-   published and `blitz@main` still drains unguarded, which also means bumping the pin would not
-   have fixed it.
-
-A git-rev patch was rejected: 22 commits past the pin, `stylo_taffy` and the workspace manifest had
-drifted, so patching from git would fork the layout stack. `vendor/README.md` carries the removal
-condition.
+`vendor/README.md` carries the removal condition.
 
 ## rustls-only, no webview
 

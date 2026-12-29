@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
-use dioxus_native::prelude::dioxus_core::spawn_forever;
+use dioxus_native::prelude::dioxus_vdom::spawn_forever;
 use dioxus_native::prelude::*;
 use terabox_core::CancellationToken;
 use terabox_core::cache::ListingCache;

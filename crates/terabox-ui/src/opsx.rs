@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use dioxus_native::prelude::dioxus_core::spawn_forever;
+use dioxus_native::prelude::dioxus_vdom::spawn_forever;
 use dioxus_native::prelude::*;
 use terabox_core::CancellationToken;
 use terabox_core::ops::{Fetch, Put};

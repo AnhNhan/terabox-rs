@@ -10,7 +10,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use base64::Engine;
-use dioxus_native::prelude::dioxus_core::spawn_forever;
+use dioxus_native::prelude::dioxus_vdom::spawn_forever;
 use dioxus_native::prelude::*;
 use image::ImageDecoder;
 
