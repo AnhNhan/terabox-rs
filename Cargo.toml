@@ -8,7 +8,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.11.0"
+version = "0.11.1"
 edition = "2024"
 # One floor for the whole workspace: 1.91 is the highest rust-version in the lock, declared by the
 # renderer stack (blitz-* 0.3.0-beta.4, stylo_taffy, accesskit_xplat). terabox-ui is a workspace
@@ -18,7 +18,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/AnhNhan/terabox-rs"
 
 [workspace.dependencies]
-terabox-core = { path = "crates/terabox-core", version = "0.11.0" }
+terabox-core = { path = "crates/terabox-core", version = "0.11.1" }
 tokio = { version = "1", default-features = false, features = ["macros", "rt-multi-thread"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "cookies"] }
 serde = { version = "1", features = ["derive"] }
