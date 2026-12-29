@@ -74,8 +74,9 @@ impl Session {
         &self.wire
     }
 
-    /// Fetch the login page and pull `pcftoken` out of its `templateData` script.
-    async fn bootstrap(&self) -> Result<String> {
+    /// Fetch the login page and pull `pcftoken` plus the `jstoken2` query params out of its
+    /// `templateData` script.
+    async fn bootstrap(&self) -> Result<BootstrapTokens> {
         let html = self
             .wire
             .get_text(self.wire.endpoints.bootstrap(), &[])
@@ -83,11 +84,7 @@ impl Session {
         let data = template_data(&html).ok_or_else(|| {
             TeraBoxError::Internal("login page had no parseable templateData".to_string())
         })?;
-        data.get("pcftoken")
-            .and_then(|v| v.as_str())
-            .filter(|token| !token.is_empty())
-            .map(str::to_string)
-            .ok_or_else(|| TeraBoxError::Internal("templateData carried no pcftoken".to_string()))
+        bootstrap_tokens(&data)
     }
 
     /// RSA public key, AES-unwrapped from `getpubkey`'s `pp1`/`pp2`.
@@ -105,16 +102,17 @@ impl Session {
     }
 
     /// Returns the challenge fields the login call must echo back.
-    async fn prelogin(&self, email: &str, pcftoken: &str) -> Result<Value> {
+    async fn prelogin(&self, email: &str, bootstrap: &BootstrapTokens) -> Result<Value> {
+        let url = with_query(self.wire.endpoints.prelogin(), &bootstrap.jstoken2_query);
         let value = self
             .wire
             .post_form(
-                self.wire.endpoints.prelogin(),
+                url,
                 vec![
                     ("client", "web".to_string()),
                     ("pass_version", "2.8".to_string()),
                     ("clientfrom", "h5".to_string()),
-                    ("pcftoken", pcftoken.to_string()),
+                    ("pcftoken", bootstrap.pcftoken.clone()),
                     ("email", email.to_string()),
                 ],
             )
@@ -124,9 +122,9 @@ impl Session {
 
     /// Sign in. Every parameter the server handed out gets echoed back on the login form.
     pub async fn login(&self, email: &str, password: &str) -> Result<LoginStep> {
-        let pcftoken = self.bootstrap().await?;
+        let bootstrap = self.bootstrap().await?;
         let pubkey = self.public_key().await?;
-        let prelogin = self.prelogin(email, &pcftoken).await?;
+        let prelogin = self.prelogin(email, &bootstrap).await?;
         // A failed prelogin carries no challenge fields, and a login built from empty ones is
         // rejected for reasons that have nothing to do with the password. Stop here instead.
         if field(&prelogin, "seval")
@@ -137,7 +135,7 @@ impl Session {
                 errno: value_code(&prelogin).unwrap_or(-1),
                 message: format!(
                     "prelogin returned no seval (pcftoken {} chars)",
-                    pcftoken.len()
+                    bootstrap.pcftoken.len()
                 ),
             });
         }
@@ -160,7 +158,7 @@ impl Session {
             ("client", "web".to_string()),
             ("pass_version", "2.8".to_string()),
             ("clientfrom", "h5".to_string()),
-            ("pcftoken", pcftoken),
+            ("pcftoken", bootstrap.pcftoken),
             ("prand", prand),
             ("email", email.to_string()),
             ("pwd", encpwd),
@@ -168,7 +166,7 @@ impl Session {
             ("random", random),
             ("timestamp", timestamp),
         ];
-        let login_url = self.wire.endpoints.login();
+        let login_url = with_query(self.wire.endpoints.login(), &bootstrap.jstoken2_query);
         let mut value = self.wire.post_form(login_url.clone(), form.clone()).await?;
 
         // The passport guards the credential POST with the same anti-bot drag challenge that
@@ -279,6 +277,48 @@ impl Session {
     }
 }
 
+/// Tokens lifted from the login page's `templateData` script.
+struct BootstrapTokens {
+    pcftoken: String,
+    /// Query params expected by `/passport/prelogin` and `/passport/login`:
+    /// `jstoken2` -> `jstoken2`, `jcn` -> `_jtn`, `rtm` -> `_rtm`.
+    jstoken2_query: Vec<(&'static str, String)>,
+}
+
+fn bootstrap_tokens(data: &Value) -> Result<BootstrapTokens> {
+    const JSTOKEN2_PARAM_MAP: [(&str, &str); 3] =
+        [("jstoken2", "jstoken2"), ("jcn", "_jtn"), ("rtm", "_rtm")];
+
+    let pcftoken = data
+        .get("pcftoken")
+        .and_then(|v| v.as_str())
+        .filter(|token| !token.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| TeraBoxError::Internal("templateData carried no pcftoken".to_string()))?;
+
+    let mut jstoken2_query = Vec::new();
+    for (src_key, query_key) in JSTOKEN2_PARAM_MAP {
+        if let Some(value) = field(data, src_key).filter(|v| !v.is_empty()) {
+            jstoken2_query.push((query_key, value));
+        }
+    }
+
+    Ok(BootstrapTokens {
+        pcftoken,
+        jstoken2_query,
+    })
+}
+
+fn with_query(mut url: Url, params: &[(&str, String)]) -> Url {
+    if !params.is_empty() {
+        let mut pairs = url.query_pairs_mut();
+        for (key, value) in params {
+            pairs.append_pair(key, value);
+        }
+    }
+    url
+}
+
 /// Extract the `templateData` object from the login page.
 ///
 /// The page arrives as one very long line, so "first `{` to last `}`" runs off the end of the object
@@ -356,4 +396,53 @@ fn succeeded(value: &Value) -> bool {
             .and_then(|v| v.as_i64()),
         Some(0)
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extracts_jstoken2_query_params_from_template_data() {
+        let data = serde_json::json!({
+            "pcftoken": "abc123",
+            "jstoken2": "tok+/=",
+            "jcn": 1,
+            "rtm": 1798507871
+        });
+        let tokens = bootstrap_tokens(&data).unwrap();
+        assert_eq!(tokens.pcftoken, "abc123");
+        assert_eq!(
+            tokens.jstoken2_query,
+            vec![
+                ("jstoken2", "tok+/=".to_string()),
+                ("_jtn", "1".to_string()),
+                ("_rtm", "1798507871".to_string()),
+            ]
+        );
+        let url = with_query(
+            Url::parse("https://www.terabox.com/passport/login").unwrap(),
+            &tokens.jstoken2_query,
+        );
+        assert_eq!(
+            url.as_str(),
+            "https://www.terabox.com/passport/login?jstoken2=tok%2B%2F%3D&_jtn=1&_rtm=1798507871"
+        );
+    }
+
+    #[test]
+    fn omits_missing_or_empty_jstoken2_params() {
+        let data = serde_json::json!({
+            "pcftoken": "abc123",
+            "jstoken2": "",
+            "jcn": null
+        });
+        let tokens = bootstrap_tokens(&data).unwrap();
+        assert!(tokens.jstoken2_query.is_empty());
+        let url = with_query(
+            Url::parse("https://www.terabox.com/passport/prelogin").unwrap(),
+            &tokens.jstoken2_query,
+        );
+        assert_eq!(url.as_str(), "https://www.terabox.com/passport/prelogin");
+    }
 }
