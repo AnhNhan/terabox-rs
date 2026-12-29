@@ -92,3 +92,7 @@ opt-level = 2
 # lists — removal condition there.
 [patch.crates-io]
 blitz-dom = { path = "vendor/blitz-dom" }
+# blitz-paint 0.3.0-beta.6's `start_angle` produces NaN whenever one edge of a rounded border has
+# zero width, dropping border paths and spamming `vello_common::flatten`. Fixed upstream in
+# blitz-paint 0.3.0-beta.8; remove once dioxus-native pins >= 0.3.0-beta.8.
+blitz-paint = { path = "vendor/blitz-paint" }
