@@ -109,6 +109,22 @@ fn main() {
         .with_title("Tera RS")
         .with_surface_size(dioxus_native::LogicalSize::new(1280.0, 820.0))
         .with_min_surface_size(dioxus_native::LogicalSize::new(980.0, 620.0));
+    #[cfg(target_os = "linux")]
+    let window = {
+        // Match the installed `terabox-ui.desktop` entry so Wayland docks/panels (app_id) and X11
+        // panels (WM_CLASS) resolve the app icon even when the compositor lacks
+        // `xdg_toplevel_icon_manager_v1`.
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            let wayland =
+                dioxus_native::winit::platform::wayland::WindowAttributesWayland::default()
+                    .with_name("terabox-ui", "");
+            window.with_platform_attributes(Box::new(wayland))
+        } else {
+            let x11 = dioxus_native::winit::platform::x11::WindowAttributesX11::default()
+                .with_name("terabox-ui", "terabox-ui");
+            window.with_platform_attributes(Box::new(x11))
+        }
+    };
     // Clear to the app's own ink so the first frame is not a white flash.
     let cfg = dioxus_native::Config::new()
         .with_base_color(dioxus_native::Color::from_rgba8(11, 14, 20, 255));
