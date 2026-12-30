@@ -1161,3 +1161,20 @@ textarea.input { resize: none; line-height: 1.5; }
 .u-wrap-center { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .ficon-tile { width: 44px; height: 44px; min-width: 44px; border-radius: 12px; }
 
+.u-hint-pad { padding: 4px 2px 12px 2px; }
+.u-col-130 { width: 130px; min-width: 130px; }
+.u-col-130r { width: 130px; min-width: 130px; text-align: right; }
+.u-col-90r { width: 90px; min-width: 90px; text-align: right; }
+.u-flex-end { display: flex; align-items: center; justify-content: flex-end; }
+.u-gap-6 { gap: 6px; }
+.u-mono-faint { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+.row.u-cursor-default { cursor: default; }
+.nm.u-fs-12 { font-size: 12px; }
+.u-flex-1 { flex: 1; }
+.trow-path.u-muted { color: var(--muted); }
+.u-ink-accent { color: var(--accent); display: flex; }
+.u-ink-muted { color: var(--muted); display: flex; }
+.u-ink-teal { color: var(--teal); display: flex; }
+.u-ink-coral { color: var(--coral); display: flex; }
+.u-noshrink { flex-shrink: 0; }
+.u-grow-min0 { min-width: 0; flex: 1; }

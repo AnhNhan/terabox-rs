@@ -121,17 +121,17 @@ pub fn TransfersView() -> Element {
                 }
             }
             if jobs.is_empty() {
-                div { class: "empty-sub", style: "padding: 4px 2px 12px 2px",
-                    "A killed run leaves its bytes here. Resume re-runs the download the manifest remembers; re-running the same command resumes any partial."
+                div { class: "empty-sub", class: "u-hint-pad",
+                    "Nothing unfinished. If a transfer is interrupted (the app or CLI is closed or crashes), its partial download or upload is kept here, and you can resume it from where it stopped or clean it up."
                 }
             } else {
                 div { class: "thead",
                     span { class: "c-name", "Target" }
                     span { class: "c-size", "Present" }
                     span { class: "c-size", "Expected" }
-                    span { style: "width: 130px; min-width: 130px; text-align: right", "State" }
-                    span { style: "width: 90px; min-width: 90px; text-align: right", "Last byte" }
-                    span { style: "width: 130px; min-width: 130px" }
+                    span { class: "u-col-130r", "State" }
+                    span { class: "u-col-90r", "Last byte" }
+                    span { class: "u-col-130" }
                 }
                 for job in jobs {
                     {
@@ -216,20 +216,20 @@ pub fn TransfersView() -> Element {
                             .map(|t| fmt::parent(&t.to_string_lossy()))
                             .unwrap_or_else(|| "/".to_string());
                         rsx! {
-                            div { class: "row", key: "{job.key}", style: "cursor: default",
+                            div { class: "row", key: "{job.key}", class: "u-cursor-default",
                                 span { class: "c-name",
                                     span { class: "ficon file", Icon { name: icon_name, size: 15 } }
-                                    span { class: "nm mono", style: "font-size: 12px", "{label}" }
+                                    span { class: "nm mono u-fs-12", "{label}" }
                                 }
                                 span { class: "c-size", "{fmt::bytes(job.bytes_present)}" }
                                 span { class: "c-size", {job.expected.map(fmt::bytes).unwrap_or_else(|| "—".to_string())} }
-                                span { style: "width: 130px; min-width: 130px; display: flex; justify-content: flex-end",
+                                span { class: "u-col-130 u-flex-end",
                                     span { class: "badge {badge_cls}", "{word}" }
                                 }
-                                span { style: "width: 90px; min-width: 90px; text-align: right; font-family: var(--mono); font-size: 11px; color: var(--faint)",
+                                span { class: "u-col-90r u-mono-faint",
                                     "{age_label}"
                                 }
-                                span { style: "width: 130px; min-width: 130px; display: flex; align-items: center; justify-content: flex-end; gap: 6px",
+                                span { class: "u-col-130 u-flex-end u-gap-6",
                                     if pull_eligible {
                                         if let Some(src) = pull_src {
                                             Btn {
@@ -602,7 +602,7 @@ fn OpCard(op: OpRun) -> Element {
                         onclick: move |_| collapsed.toggle(),
                     }
                     span { class: "badge {kind_badge}", "{op.kind.word()}" }
-                    div { class: "op-title", style: "flex: 1", "{op.label}" }
+                    div { class: "op-title u-flex-1", "{op.label}" }
                     span { class: "op-head-nums", "{head_nums}" }
                     if let Some(dest) = &op.destination {
                         if !matches!(op.kind, OpKind::Push) {
@@ -664,14 +664,14 @@ fn OpCard(op: OpRun) -> Element {
                         div { class: "trow",
                             div { class: "trow-head",
                                 if op.rows.is_empty() {
-                                    span { style: "color: var(--accent); display: flex", Spinner { size: 13 } }
-                                    span { class: "trow-path", style: "color: var(--muted)", "Preparing transfer…" }
+                                    span { class: "u-ink-accent", Spinner { size: 13 } }
+                                    span { class: "trow-path u-muted", "Preparing transfer…" }
                                 } else if !all_settled {
-                                    span { style: "color: var(--muted); display: flex", Icon { name: "clock", size: 13 } }
-                                    span { class: "trow-path", style: "color: var(--muted)", "Queued — waiting for a free transfer slot" }
+                                    span { class: "u-ink-muted", Icon { name: "clock", size: 13 } }
+                                    span { class: "trow-path u-muted", "Queued — waiting for a free transfer slot" }
                                 } else {
-                                    span { style: "color: var(--teal); display: flex", Icon { name: "check", size: 13 } }
-                                    span { class: "trow-path", style: "color: var(--muted)", "Finishing up…" }
+                                    span { class: "u-ink-teal", Icon { name: "check", size: 13 } }
+                                    span { class: "trow-path u-muted", "Finishing up…" }
                                 }
                             }
                         }
@@ -682,7 +682,7 @@ fn OpCard(op: OpRun) -> Element {
                     for (path, reason) in op.failures.clone() {
                         div { class: "trow", key: "{path}",
                             div { class: "trow-head",
-                                span { style: "color: var(--coral); display: flex", Icon { name: "alert", size: 14 } }
+                                span { class: "u-ink-coral", Icon { name: "alert", size: 14 } }
                                 span { class: "trow-path", "{path}" }
                             }
                             div { class: "trow-reason", "{reason}" }
@@ -752,7 +752,7 @@ fn SlotTile(row: TransferRow, dest: Option<String>) -> Element {
     rsx! {
         div { class: "trow-slot",
             div { class: "trow-head",
-                span { style: "color: var(--accent); display: flex", Spinner { size: 13 } }
+                span { class: "u-ink-accent", Spinner { size: 13 } }
                 span { class: "trow-path", "{fmt::middle(&name, 28)}" }
                 span { class: "trow-rate", "{rate_str}" }
                 span { class: "trow-nums", "{nums}" }
@@ -772,7 +772,7 @@ fn CoolingTile(path: String, bytes: u64, dest: Option<String>) -> Element {
     rsx! {
         div { class: "trow-slot cooling",
             div { class: "trow-head",
-                span { style: "color: var(--teal); display: flex", Icon { name: "check", size: 13 } }
+                span { class: "u-ink-teal", Icon { name: "check", size: 13 } }
                 span { class: "trow-path", "{fmt::middle(&name, 34)}" }
                 span { class: "trow-nums", "{fmt::bytes(bytes)}" }
             }
@@ -852,7 +852,7 @@ fn TRow(row: TransferRow, dest: Option<String>, local: bool) -> Element {
             div { class: "trow-body",
                 div { class: "trow-head",
                     if matches!(row.status, RowStatus::Active) {
-                        span { style: "color: var(--accent); display: flex", Spinner { size: 13 } }
+                        span { class: "u-ink-accent", Spinner { size: 13 } }
                     } else {
                         span {
                             style: "color: {status_color}; display: flex",
@@ -922,7 +922,7 @@ fn HistDoneRow(path: String, bytes: u64, dest: Option<String>) -> Element {
                 }
             } else {
                 span {
-                    style: "color: var(--teal); display: flex; flex-shrink: 0",
+                    class: "u-ink-teal u-noshrink",
                     Icon { name: "check", size: 14 }
                 }
             }
@@ -1029,7 +1029,7 @@ fn HistRow(summary: RunSummary) -> Element {
                     style: "color: {status_color}; display: flex; flex-shrink: 0",
                     Icon { name: status_icon, size: 17 }
                 }
-                div { style: "min-width: 0; flex: 1",
+                div { class: "u-grow-min0",
                     div { class: "hist-title", "{summary.title}" }
                     div { class: "hist-sub",
                         "{summary.files} file(s) · {fmt::bytes(summary.bytes)} {summary.detail} · {at}"
