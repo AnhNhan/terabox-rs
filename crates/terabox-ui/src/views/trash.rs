@@ -242,7 +242,7 @@ pub fn TrashView() -> Element {
                                 }
                                 span { class: "c-name", "Name / Original path" }
                                 span { class: "c-size", "Size" }
-                                span { style: "width: 96px; min-width: 96px; text-align: right", "Expires" }
+                                span { class: "u-col-96r", "Expires" }
                                 span { class: "c-date", "Deleted" }
                                 span { class: "c-actions" }
                             }
@@ -322,17 +322,17 @@ pub fn TrashView() -> Element {
                                             }
                                             span { class: "c-name",
                                                 span { class: "ficon {icon_cls}", Icon { name: icon_name, size: 16 } }
-                                                div { style: "min-width: 0; flex: 1",
+                                                div { class: "u-grow-min0",
                                                     div { class: "nm", "{entry.name}" }
-                                                    div { class: "hist-sub", style: "overflow: hidden; white-space: nowrap", "{orig_path}" }
+                                                    div { class: "hist-sub u-clip", "{orig_path}" }
                                                 }
                                             }
                                             span { class: "c-size", "{size_str}" }
-                                            span { style: "width: 96px; min-width: 96px; display: flex; justify-content: flex-end",
+                                            span { class: "u-col-96 u-flex-end",
                                                 if let Some((b_cls, b_txt)) = left_info {
                                                     span { class: "{b_cls}", "{b_txt}" }
                                                 } else {
-                                                    span { style: "color: var(--faint); font-family: var(--mono); font-size: 11px", "—" }
+                                                    span { class: "u-mono-faint", "—" }
                                                 }
                                             }
                                             span { class: "c-date", "{date_str}" }

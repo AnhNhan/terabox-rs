@@ -1199,3 +1199,8 @@ textarea.input { resize: none; line-height: 1.5; }
 .pwd-msg.bad { color: var(--coral); }
 .pwd-row { display: flex; align-items: center; gap: 0.6250rem; width: 12.5000rem; }
 .pwd-lock { color: var(--accent); display: flex; }
+.u-col-96 { width: 96px; min-width: 96px; }
+.u-col-96r { width: 96px; min-width: 96px; text-align: right; }
+.empty.u-min-h-140 { min-height: 140px; }
+.u-btn-row { display: flex; gap: 9px; justify-content: flex-end; }
+.u-btn-row-end { display: flex; justify-content: flex-end; margin-top: 14px; }

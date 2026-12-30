@@ -58,7 +58,7 @@ pub fn AccountsView() -> Element {
             if let Some(s) = &status {
                 div { class: "card status-card",
                     div { class: "avatar lg", "{fmt::initial(&s.profile)}" }
-                    div { style: "min-width: 0; flex: 1",
+                    div { class: "u-grow-min0",
                         div { class: "status-email", "{s.profile}" }
                         div { class: "status-sub",
                             span { class: "badge amber", "active" }
@@ -88,7 +88,7 @@ pub fn AccountsView() -> Element {
             } else {
                 div { class: "card status-card",
                     div { class: "avatar lg idle", Icon { name: "user", size: 22 } }
-                    div { style: "min-width: 0; flex: 1",
+                    div { class: "u-grow-min0",
                         div { class: "status-email", "No active account" }
                         div { class: "status-sub",
                             {account.error.clone().unwrap_or_else(|| "Sign in below. Share links can be read without an account.".to_string())}
@@ -113,7 +113,7 @@ pub fn AccountsView() -> Element {
                         rsx! {
                             div { class: "profile-row", key: "{p.profile}",
                                 div { class: "avatar", class: if !signed_in { "idle" }, "{fmt::initial(&p.profile)}" }
-                                div { style: "min-width: 0; flex: 1",
+                                div { class: "u-grow-min0",
                                     div { class: "profile-name",
                                         "{p.profile}"
                                         if active { span { class: "badge amber", "active" } }
@@ -194,7 +194,7 @@ pub fn AccountsView() -> Element {
                     let current = stage.read().clone();
                     match current {
                         Stage::Busy => rsx! {
-                            div { class: "empty", style: "min-height: 140px",
+                            div { class: "empty u-min-h-140",
                                 Spinner { size: 24 }
                                 div { class: "empty-sub", "Talking to the passport service…" }
                             }
@@ -221,7 +221,7 @@ pub fn AccountsView() -> Element {
                                 if let Some(e) = error() {
                                     div { class: "form-error", Icon { name: "alert", size: 15 } span { "{e}" } }
                                 }
-                                div { style: "display: flex; gap: 9px; justify-content: flex-end",
+                                div { class: "u-btn-row",
                                     Btn {
                                         kind: BtnKind::Ghost,
                                         onclick: move |_| stage.set(Stage::Form),
@@ -261,7 +261,7 @@ pub fn AccountsView() -> Element {
                                 if let Some(e) = error() {
                                     div { class: "form-error", Icon { name: "alert", size: 15 } span { "{e}" } }
                                 }
-                                div { style: "display: flex; gap: 9px; justify-content: flex-end",
+                                div { class: "u-btn-row",
                                     Btn {
                                         kind: BtnKind::Ghost,
                                         onclick: move |_| stage.set(Stage::Form),
@@ -297,7 +297,7 @@ pub fn AccountsView() -> Element {
                                     TextInput { value: name, mono: true, placeholder: "derived from the email when empty" }
                                 }
                                 Check { checked: save, label: "Store the password so an expired session can refresh itself".to_string() }
-                                div { style: "display: flex; justify-content: flex-end; margin-top: 14px",
+                                div { class: "u-btn-row-end",
                                     Btn {
                                         kind: BtnKind::Primary,
                                         icon: Some("key"),
