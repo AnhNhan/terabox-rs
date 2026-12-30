@@ -1936,8 +1936,10 @@ fn DupesModal(dir: String, entries: Vec<Entry>) -> Element {
     let mut app = use_context::<App>();
     let mut busy = use_signal(|| false);
 
-    // If the painted listing came from a pre-md5 cache, fetch a live listing once so hashes exist.
-    let needs_live = entries.iter().any(|e| !e.is_dir && e.md5.is_none());
+    // If the painted listing came from a pre-md5 cache, or may be capped at the Drive view's
+    // 1000-entry window, fetch the full live listing so duplicates across the whole folder are
+    // found at once.
+    let needs_live = entries.len() >= 1000 || entries.iter().any(|e| !e.is_dir && e.md5.is_none());
     let dir_live = dir.clone();
     let app_live = app.clone();
     let entries_init = entries.clone();
@@ -1952,7 +1954,9 @@ fn DupesModal(dir: String, entries: Vec<Entry>) -> Element {
             let Some(ops) = app.ops() else {
                 return Ok(fallback);
             };
-            ops.list(None, &dir, 1000).await.map_err(|e| e.to_string())
+            ops.list(None, &dir, u32::MAX)
+                .await
+                .map_err(|e| e.to_string())
         }
     });
 
@@ -2023,15 +2027,23 @@ fn DupesModal(dir: String, entries: Vec<Entry>) -> Element {
                                     app.ok("Duplicates removed", format!("{} file(s) deleted", report.deleted.len()));
                                 }
                                 Ok(report) => {
+                                    let shown = report
+                                        .failures
+                                        .iter()
+                                        .take(5)
+                                        .map(|f| format!("{}: {}", f.path, f.reason))
+                                        .collect::<Vec<_>>()
+                                        .join("; ");
+                                    let extra = report.failures.len().saturating_sub(5);
+                                    let detail = if extra > 0 {
+                                        format!("{shown}; and {extra} more")
+                                    } else {
+                                        shown
+                                    };
                                     app.toast(
                                         crate::state::ToastKind::Error,
                                         "Some duplicates were not deleted",
-                                        Some(
-                                            report.failures.iter()
-                                                .map(|f| format!("{}: {}", f.path, f.reason))
-                                                .collect::<Vec<_>>()
-                                                .join("; "),
-                                        ),
+                                        Some(detail),
                                     );
                                 }
                                 Err(e) => app.fail(&e),
