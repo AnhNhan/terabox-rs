@@ -419,7 +419,7 @@ pub(crate) fn AppShell(include_fonts: bool) -> Element {
             div { class: "boot",
                 BrandMark { size: 88 }
                 div { class: "boot-brand", "Tera RS" }
-                div { class: "form-error", style: "max-width: 480px",
+                div { class: "form-error u-max-w-480",
                     Icon { name: "alert", size: 16 }
                     span { "The client could not start: {err}" }
                 }
@@ -521,7 +521,7 @@ fn Rail() -> Element {
                     class: "dock",
                     onclick: move |_| app_dock.view.set(View::Transfers),
                     div { class: "dock-head",
-                        span { style: "color: var(--accent); display: flex", Spinner { size: 14 } }
+                        span { class: "u-ink-accent", Spinner { size: 14 } }
                         span { class: "dock-title", "{dock_title}" }
                     }
                     Bar { frac, thin: true }
@@ -560,7 +560,7 @@ fn Rail() -> Element {
             if let Some(s) = &status
                 && let (Some(used), Some(total)) = (s.quota_used, s.quota_total)
             {
-                div { style: "padding: 0 16px 10px 16px",
+                div { class: "u-quota-pad",
                     div { class: "quota",
                         div { class: "quota-label",
                             span { "{fmt::bytes(used)}" }

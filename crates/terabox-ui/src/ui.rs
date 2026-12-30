@@ -535,10 +535,10 @@ pub fn SkeletonRows(#[props(default = 8)] n: usize) -> Element {
     rsx! {
         for i in 0..n {
             div { class: "skel-row", key: "{i}",
-                div { class: "skel", style: "width: 30px; height: 30px; border-radius: 8px" }
+                div { class: "skel u-skel-icon" }
                 div { class: "skel", style: "height: 12px; flex: 1; max-width: {220 + (i * 53) % 260}px" }
-                div { class: "skel", style: "width: 64px; height: 12px" }
-                div { class: "skel", style: "width: 110px; height: 12px" }
+                div { class: "skel u-skel-64" }
+                div { class: "skel u-skel-110" }
             }
         }
     }

@@ -1204,3 +1204,20 @@ textarea.input { resize: none; line-height: 1.5; }
 .empty.u-min-h-140 { min-height: 140px; }
 .u-btn-row { display: flex; gap: 9px; justify-content: flex-end; }
 .u-btn-row-end { display: flex; justify-content: flex-end; margin-top: 14px; }
+.u-spacer-12 { height: 12px; }
+.field-hint.u-coral { color: var(--coral); }
+.kv.u-mt-10 { margin-top: 10px; }
+.kv.u-py-12 { padding: 12px 0; }
+.u-btn-xs { padding: 0.1875rem 0.5625rem; font-size: 0.7188rem; }
+.u-ml-auto { margin-left: auto; }
+.u-preview-loading { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 48px 0; color: var(--muted); min-width: 240px; }
+.u-fs-12 { font-size: 12px; }
+.form-error.u-m-0 { margin: 0; }
+.u-grow-120 { flex: 1; min-width: 120px; }
+.u-meta-nowrap { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.u-loading-row { display: flex; align-items: center; gap: 10px; padding: 24px 0; color: var(--muted); }
+.u-skel-icon { width: 30px; height: 30px; border-radius: 8px; }
+.u-skel-64 { width: 64px; height: 12px; }
+.u-skel-110 { width: 110px; height: 12px; }
+.form-error.u-max-w-480 { max-width: 480px; }
+.u-quota-pad { padding: 0 16px 10px 16px; }

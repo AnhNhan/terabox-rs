@@ -148,14 +148,14 @@ fn DownloadModal(title: String, source: String, is_dir: bool, is_share: bool) ->
             }
             Check { checked: force, label: "Re-download files that are already present locally".to_string() }
             if is_root {
-                div { style: "height: 12px" }
+                div { class: "u-spacer-12" }
                 div { class: "warn-box",
                     Icon { name: "alert", size: 16 }
                     span { "This is the drive root — every file in the account will be pulled." }
                 }
                 Check { checked: root_ok, label: "I understand this downloads the entire drive".to_string() }
             }
-            div { style: "height: 12px" }
+            div { class: "u-spacer-12" }
             Btn {
                 kind: BtnKind::Ghost,
                 small: true,
@@ -339,7 +339,7 @@ fn ShareCreateModal(paths: Vec<String>) -> Element {
                 div { class: "field-label", "Access code (optional)" }
                 TextInput { value: code, mono: true, placeholder: "4 letters or digits — empty means public" }
                 if !code_ok {
-                    div { class: "field-hint", style: "color: var(--coral)", "The service accepts exactly 4 letters or digits." }
+                    div { class: "field-hint u-coral", "The service accepts exactly 4 letters or digits." }
                 }
             }
             if let Some(e) = err() {
@@ -833,7 +833,7 @@ fn CleanModal() -> Element {
             }
             Check { checked: force, label: "Include complete partials (ready to finish)".to_string() }
             if removed.is_empty() && refused.is_empty() {
-                div { class: "kv", style: "margin-top: 10px", "No partials match this filter." }
+                div { class: "kv u-mt-10", "No partials match this filter." }
             }
             if !removed.is_empty() {
                 div { class: "section-title", "Will remove · {n} ({fmt::bytes(total_bytes)})" }
@@ -1643,20 +1643,20 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                 if can_full_res {
                     button {
                         class: "{full_class}",
-                        style: "padding: 0.1875rem 0.5625rem; font-size: 0.7188rem; margin-left: auto",
+                        class: "u-btn-xs u-ml-auto",
                         onclick: move |_| app_full.set_preview_full_res(!full_res_pref),
                         "Full-res"
                     }
                     button {
                         class: "{keep_class}",
-                        style: "padding: 0.1875rem 0.5625rem; font-size: 0.7188rem",
+                        class: "u-btn-xs",
                         onclick: move |_| app_keep.set_preview_retain_view(!retain_view),
                         "Sticky zoom"
                     }
                 } else {
                     button {
                         class: "{keep_class}",
-                        style: "padding: 0.1875rem 0.5625rem; font-size: 0.7188rem; margin-left: auto",
+                        class: "u-btn-xs u-ml-auto",
                         onclick: move |_| app_keep.set_preview_retain_view(!retain_view),
                         "Sticky zoom"
                     }
@@ -1664,14 +1664,14 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                 if total > 1 {
                     button {
                         class: "{film_class}",
-                        style: "padding: 0.1875rem 0.5625rem; font-size: 0.7188rem",
+                        class: "u-btn-xs",
                         onclick: move |_| app_film.set_preview_filmstrip(!show_filmstrip),
                         "Filmstrip"
                     }
                 }
                 button {
                     class: "{expand_class}",
-                    style: "padding: 0.1875rem 0.5625rem; font-size: 0.7188rem",
+                    class: "u-btn-xs",
                     onclick: move |_| app_expand.set_preview_expanded(!expanded),
                     "{expand_label}"
                 }
@@ -1740,9 +1740,9 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                 onpointerleave: move |_| drag.set(None),
                 match &*loaded.read() {
                     None => rsx! {
-                        div { style: "display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 48px 0; color: var(--muted); min-width: 240px",
+                        div { class: "u-preview-loading",
                             Spinner { size: 24 }
-                            span { style: "font-size: 12px", "Loading preview…" }
+                            span { class: "u-fs-12", "Loading preview…" }
                         }
                     },
                     Some(Ok(payload)) => {
@@ -1799,7 +1799,7 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                         }
                     },
                     Some(Err(err)) => rsx! {
-                        div { class: "form-error", style: "margin: 0",
+                        div { class: "form-error u-m-0",
                             Icon { name: "alert", size: 15 }
                             span { "Preview unavailable: {err}" }
                         }
@@ -1825,10 +1825,10 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                         rsx! {
                             div { class: "preview-dl-bar",
                                 Spinner { size: 13 }
-                                div { style: "flex: 1; min-width: 120px",
+                                div { class: "u-grow-120",
                                     crate::ui::Bar { frac, thin: true }
                                 }
-                                span { class: "mono", style: "font-size: 11px; color: var(--muted); white-space: nowrap", "{label}" }
+                                span { class: "mono u-meta-nowrap", "{label}" }
                             }
                         }
                     }
@@ -1895,7 +1895,7 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                         rsx! {
                             button {
                                 class: "{exif_btn_class}",
-                                style: "margin-left: auto",
+                                class: "u-ml-auto",
                                 onclick: move |_| app_exif.set_preview_exif_detailed(!exif_detailed),
                                 "{exif_btn_label}"
                             }
@@ -2061,7 +2061,7 @@ fn DupesModal(dir: String, entries: Vec<Entry>) -> Element {
             }
             match &*loaded.read() {
                 None => rsx! {
-                    div { style: "display: flex; align-items: center; gap: 10px; padding: 24px 0; color: var(--muted)",
+                    div { class: "u-loading-row",
                         Spinner { size: 18 }
                         span { "Loading file hashes…" }
                     }
@@ -2070,7 +2070,7 @@ fn DupesModal(dir: String, entries: Vec<Entry>) -> Element {
                     div { class: "form-error", Icon { name: "alert", size: 15 } span { "{err}" } }
                 },
                 Some(Ok(_)) if groups.is_empty() => rsx! {
-                    div { class: "kv", style: "padding: 12px 0",
+                    div { class: "kv u-py-12",
                         "No duplicate files found in this folder (matched by exact size and hash)."
                     }
                 },
