@@ -1375,7 +1375,7 @@ pub fn DriveView() -> Element {
                         }
                     }
                 }
-                div { style: "flex: 1 1 11rem; min-width: 0",
+                div { class: "u-field-grow",
                     TextInput { value: filter, placeholder: "Filter this folder…" }
                 }
                 if !filter().is_empty() || type_filter() != TypeFilter::All {
@@ -1389,7 +1389,7 @@ pub fn DriveView() -> Element {
                     span { class: "search-count", "{prepared.len()} of {painted.len()}" }
                 }
             } else {
-                div { style: "flex: 1 1 11rem; min-width: 0",
+                div { class: "u-field-grow",
                     TextInput {
                         value: search_key,
                         placeholder: "Search the whole drive…",
@@ -1479,7 +1479,7 @@ pub fn DriveView() -> Element {
                                 button {
                                     class: "seg",
                                     class: if view_mode() == ViewMode::List { "on" },
-                                    style: "padding: 0.25rem 0.5rem; display: flex; align-items: center",
+                                    class: "u-cell-pad",
                                     onclick: move |_| {
                                         view_mode.set(ViewMode::List);
                                         app_vlist.set_drive_view_mode(ViewMode::List.as_str());
@@ -1489,7 +1489,7 @@ pub fn DriveView() -> Element {
                                 button {
                                     class: "seg",
                                     class: if view_mode() == ViewMode::Grid { "on" },
-                                    style: "padding: 0.25rem 0.5rem; display: flex; align-items: center",
+                                    class: "u-cell-pad",
                                     onclick: move |_| {
                                         view_mode.set(ViewMode::Grid);
                                         app_vgrid.set_drive_view_mode(ViewMode::Grid.as_str());
@@ -1616,7 +1616,7 @@ pub fn DriveView() -> Element {
                 let cancel = cancel.clone();
                 rsx! {
                     div { class: "count-bar",
-                        span { style: "color: var(--sky); display: flex", Spinner { size: 14 } }
+                        span { class: "u-sky-flex", Spinner { size: 14 } }
                         span { "Counting " span { class: "mono", "{target}" } "…" }
                         div { class: "count-bar-actions",
                             Btn {
@@ -1640,7 +1640,7 @@ pub fn DriveView() -> Element {
                 let unread = res.failures.len();
                 rsx! {
                     div { class: "count-bar",
-                        span { style: "color: var(--sky); display: flex", Icon { name: "hash", size: 15 } }
+                        span { class: "u-sky-flex", Icon { name: "hash", size: 15 } }
                         span {
                             span { class: "mono", "{target}" }
                             " · {files_n} file(s) · {folders_n} folder(s) · {bytes_s}"
@@ -1839,7 +1839,7 @@ pub fn DriveView() -> Element {
                         icon: "open-folder",
                         title: "Nothing here yet".to_string(),
                         sub: sub.to_string(),
-                        div { style: "display: flex; gap: 8px; flex-wrap: wrap; justify-content: center",
+                        div { class: "u-wrap-center",
                             if is_cached {
                                 Btn {
                                     icon: Some("refresh"),
@@ -1926,7 +1926,7 @@ pub fn DriveView() -> Element {
                                 "Sign in"
                             }
                         } else {
-                            div { style: "display: flex; gap: 8px; flex-wrap: wrap; justify-content: center",
+                            div { class: "u-wrap-center",
                                 Btn {
                                     icon: Some("refresh"),
                                     onclick: move |_| app_retry.refresh_drive_live(),
@@ -2513,8 +2513,7 @@ fn tile(
                     img { class: "tile-img", src: "{uri}", alt: "" }
                 } else {
                     span {
-                        class: "ficon {icon_class}",
-                        style: "width: 44px; height: 44px; min-width: 44px; border-radius: 12px",
+                        class: "ficon ficon-tile {icon_class}",
                         Icon { name: icon, size: 22 }
                     }
                 }
