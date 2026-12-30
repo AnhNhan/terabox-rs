@@ -5,7 +5,8 @@ browse your drive, and drive it all from a script or an agent — without the of
 
 > **Unofficial — use at your own risk.** Not affiliated with, endorsed by, or sponsored by TeraBox
 > or Flextech. Built against TeraBox's undocumented web API; also stated in `terabox --version`.
-> See [Disclaimer](#disclaimer) below.
+> Public repository: [github.com/AnhNhan/terabox-rs](https://github.com/AnhNhan/terabox-rs) · See
+> [Disclaimer](#disclaimer) below.
 
 ## Why
 

@@ -5,7 +5,7 @@ use dioxus_native::prelude::*;
 use crate::fmt;
 use crate::opsx;
 use crate::prefs;
-use crate::state::App;
+use crate::state::{App, ToastKind};
 use crate::ui::{Btn, BtnKind, CheckBox, TextInput};
 
 #[component]
@@ -63,6 +63,8 @@ pub fn SettingsView() -> Element {
     let app_thumbs = app.clone();
     let app_wire_dump = app.clone();
     let app_handover = app.clone();
+    let app_repo_open = app.clone();
+    let app_repo_copy = app.clone();
     let wire_dump_enabled = cur_prefs.wire_dump;
     let invoker_handover_enabled = cur_prefs.invoker_handover;
     let wire_dump_file = prefs::default_wire_dump_path()
@@ -341,6 +343,39 @@ pub fn SettingsView() -> Element {
                         div { class: "setting-label", "Use at your own risk" }
                         div { class: "setting-desc",
                             "Provided \"as is\", without warranty of any kind. The authors accept no responsibility for data loss, rate limits, account restrictions, or Terms of Service consequences. Always keep independent backups of important files."
+                        }
+                    }
+                }
+                div { class: "setting-row",
+                    div { class: "setting-info",
+                        div { class: "setting-label", "Source repository" }
+                        div { class: "setting-desc", "{env!(\"CARGO_PKG_REPOSITORY\")}" }
+                    }
+                    div { class: "setting-ctrl",
+                        Btn {
+                            small: true,
+                            icon: Some("link"),
+                            onclick: move |_| {
+                                opsx::open_url(&app_repo_open, env!("CARGO_PKG_REPOSITORY"));
+                            },
+                            "Open on GitHub"
+                        }
+                        Btn {
+                            small: true,
+                            kind: BtnKind::Ghost,
+                            icon: Some("copy"),
+                            onclick: move |_| {
+                                if opsx::copy(env!("CARGO_PKG_REPOSITORY")) {
+                                    app_repo_copy.ok("Copied", env!("CARGO_PKG_REPOSITORY"));
+                                } else {
+                                    app_repo_copy.toast(
+                                        ToastKind::Error,
+                                        "Clipboard",
+                                        Some("Couldn't copy URL".to_string()),
+                                    );
+                                }
+                            },
+                            "Copy"
                         }
                     }
                 }

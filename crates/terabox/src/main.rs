@@ -27,11 +27,18 @@ use terabox_core::wire::redact::mask_identity;
 /// The unofficial status and risk notice, stated where users see it.
 const NOTICE: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    " — unofficial client, not affiliated with TeraBox; built against its undocumented web API; use at your own risk"
+    " — unofficial client, not affiliated with TeraBox; built against its undocumented web API; use at your own risk (",
+    env!("CARGO_PKG_REPOSITORY"),
+    ")"
 );
 
 #[derive(Parser)]
-#[command(name = "terabox", version = NOTICE, about = "Move files in and out of a TeraBox drive")]
+#[command(
+    name = "terabox",
+    version = NOTICE,
+    about = "Move files in and out of a TeraBox drive",
+    after_help = concat!("Repository: ", env!("CARGO_PKG_REPOSITORY"))
+)]
 struct Cli {
     /// Machine-readable output instead of prose.
     #[arg(long, global = true)]

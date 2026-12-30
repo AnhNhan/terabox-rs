@@ -81,6 +81,43 @@ pub fn open(app: &App, path: &std::path::Path) {
     }
 }
 
+/// Open an external `http(s)` URL in the system default browser, fire-and-forget.
+pub fn open_url(app: &App, url: &str) {
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    };
+    #[cfg(target_os = "windows")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("cmd");
+        c.args(["/C", "start", "", url]);
+        c
+    };
+    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+
+    match cmd.spawn() {
+        Ok(mut child) => {
+            std::thread::spawn(move || {
+                let _ = child.wait();
+            });
+        }
+        Err(e) => {
+            app.toast(
+                ToastKind::Error,
+                "Couldn't open link",
+                Some(format!("{url}: {e}")),
+            );
+        }
+    }
+}
+
 fn summary(
     id: u64,
     title: String,

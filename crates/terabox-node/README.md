@@ -1,6 +1,6 @@
 # `@han-media-space/terabox-node`
 
-Native Node.js (Node-API / `napi-rs`) bindings for `terabox-core` — move files in and out of a TeraBox drive in-process, with zero Electron or OpenSSL dependencies.
+Native Node.js (Node-API / `napi-rs`) bindings for `terabox-core` (from [terabox-rs](https://github.com/AnhNhan/terabox-rs)) — move files in and out of a TeraBox drive in-process, with zero Electron or OpenSSL dependencies.
 
 ## Supported Prebuilt Platforms
 
