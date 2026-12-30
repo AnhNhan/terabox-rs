@@ -1781,7 +1781,7 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                                             let tw = (right - left) + if tile.x + tile.w < nw { 1.0 } else { 0.0 };
                                             let th = (bottom - top) + if tile.y + tile.h < nh { 1.0 } else { 0.0 };
                                             let tstyle = format!(
-                                                "position: absolute; left: {left:.0}px; top: {top:.0}px; width: {tw:.0}px; height: {th:.0}px; max-width: none; max-height: none; border-radius: 0; display: block;"
+                                                "position: absolute; left: {left:.0}px; top: {top:.0}px; width: {tw:.0}px; height: {th:.0}px; max-width: none; max-height: none; border-radius: 0; object-fit: fill; display: block;"
                                             );
                                             rsx! {
                                                 img {

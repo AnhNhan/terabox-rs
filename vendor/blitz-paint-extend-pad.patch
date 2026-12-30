@@ -1,0 +1,18 @@
+diff --git a/vendor/blitz-paint/src/render.rs b/vendor/blitz-paint/src/render.rs
+index c3338a9..7f53d83 100644
+--- a/vendor/blitz-paint/src/render.rs
++++ b/vendor/blitz-paint/src/render.rs
+@@ -1448,7 +1448,12 @@ impl ElementCx<'_, '_> {
+                 x_offset.px(),
+                 y_offset.px(),
+                 |scene| {
+-                    scene.draw_image(to_peniko_image(image, quality).as_ref(), transform);
++                    let mut brush = to_peniko_image(image, quality);
++                    // Clamp `<img>` edges rather than wrapping to the opposite border when
++                    // bilinear filtering samples at tile boundaries.
++                    brush.sampler.x_extend = peniko::Extend::Pad;
++                    brush.sampler.y_extend = peniko::Extend::Pad;
++                    scene.draw_image(brush.as_ref(), transform);
+                 },
+             );
+         }
