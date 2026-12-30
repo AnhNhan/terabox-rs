@@ -92,6 +92,10 @@ pub fn Icon(name: &'static str, #[props(default = 18)] size: u32) -> Element {
             "M6 16h.01",
             "M10 16h.01",
         ],
+        "lock" => &[
+            "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z",
+            "M7 11V7a5 5 0 0 1 10 0v4",
+        ],
         "key" => &[
             "M15.5 7.5a5.5 5.5 0 1 1-7.78 7.78 5.5 5.5 0 0 1 7.78-7.78z",
             "M15.5 7.5L19 4",
@@ -423,11 +427,19 @@ pub fn TextInput(
         }
     };
 
+    // Blitz does not paint the `placeholder` attribute, so an empty field gets a hint drawn
+    // as an overlay that ignores the pointer and disappears on the first keystroke.
+    let show_hint = !placeholder.is_empty() && value.read().is_empty();
+    let hint_big = big;
+
     if password {
         let eye_icon = if revealed() { "eye-off" } else { "eye" };
         rsx! {
             div { class: "input-password-wrap",
                 {input_el}
+                if show_hint {
+                    span { class: "input-hint", class: if hint_big { "big" }, "{placeholder}" }
+                }
                 button {
                     class: "input-reveal-btn",
                     r#type: "button",
@@ -440,7 +452,14 @@ pub fn TextInput(
             }
         }
     } else {
-        input_el
+        rsx! {
+            div { class: "input-password-wrap",
+                {input_el}
+                if show_hint {
+                    span { class: "input-hint", class: if hint_big { "big" }, "{placeholder}" }
+                }
+            }
+        }
     }
 }
 

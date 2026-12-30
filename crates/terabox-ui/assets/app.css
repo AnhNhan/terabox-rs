@@ -243,7 +243,18 @@ textarea.input { resize: none; line-height: 1.5; }
     display: flex;
     align-items: center;
     width: 100%;
+    min-width: 0;
 }
+/* Placeholder overlay: sits where the input's text starts (border + padding). */
+.input-hint {
+    position: absolute;
+    left: 1.0000rem; right: 2.3750rem; top: 0; bottom: 0;
+    display: flex; align-items: center;
+    overflow: hidden; white-space: nowrap;
+    font-size: 0.8438rem; color: var(--faint);
+    pointer-events: none;
+}
+.input-hint.big { left: 1.1250rem; font-size: 0.9375rem; }
 .input-reveal-btn {
     position: absolute;
     right: 0.3750rem;
@@ -1181,3 +1192,10 @@ textarea.input { resize: none; line-height: 1.5; }
 .u-clip { overflow: hidden; white-space: nowrap; }
 .share-input-row.u-mt-8 { margin-top: 8px; }
 .u-col-22 { width: 22px; min-width: 22px; }
+
+/* Share password prompt: appears only when a link asks for one. */
+.pwd-block { display: flex; flex-direction: column; align-items: center; gap: 0.5000rem; animation: rise-in 0.28s ease; }
+.pwd-msg { font-size: 0.8125rem; color: var(--muted); }
+.pwd-msg.bad { color: var(--coral); }
+.pwd-row { display: flex; align-items: center; gap: 0.6250rem; width: 12.5000rem; }
+.pwd-lock { color: var(--accent); display: flex; }

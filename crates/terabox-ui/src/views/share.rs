@@ -54,6 +54,10 @@ pub fn ShareView() -> Element {
     let mut tab = use_signal(|| ShareTab::Open);
     let mut input = use_signal(String::new);
     let mut pwd = use_signal(String::new);
+    // 0: no password field, 1: the link asked for one, 2: the one typed was refused.
+    let mut pwd_state = use_signal(|| 0u8);
+    let mut last_opened = use_signal(String::new);
+    let mut paste_gen = use_signal(|| 0u64);
     let mut state = use_signal(|| ShareLoad::Idle);
     let expanded = use_signal(HashSet::<String>::new);
     let mut full_tally = use_signal(|| None::<ShareTally>);
@@ -74,6 +78,7 @@ pub fn ShareView() -> Element {
         let password = pwd.peek().trim().to_string();
         let password = (!password.is_empty()).then_some(password);
         let Some(ops) = app_open.ops() else { return };
+        last_opened.set(link.clone());
         state.set(ShareLoad::Loading);
         full_tally.set(None);
         counting.set(false);
@@ -84,6 +89,11 @@ pub fn ShareView() -> Element {
                 .await
             {
                 Ok(info) => state.set(ShareLoad::Ready(info)),
+                Err(TeraBoxError::SharePasswordWrong) => {
+                    // Not a failure: the link is protected. Ask for the password in place.
+                    pwd_state.set(if password.is_some() { 2 } else { 1 });
+                    state.set(ShareLoad::Idle);
+                }
                 Err(e) => {
                     state.set(ShareLoad::Error(
                         e.to_string(),
@@ -94,6 +104,41 @@ pub fn ShareView() -> Element {
             }
         });
     };
+
+    // Pasting a link opens it. The wait collapses typing into one attempt and only a link the
+    // parser accepts goes out; a link already opened is not asked for twice.
+    {
+        let open_paste = open.clone();
+        use_effect(move || {
+            let link = input.read().trim().to_string();
+            let generation = *paste_gen.peek() + 1;
+            paste_gen.set(generation);
+            if link.is_empty() {
+                pwd_state.set(0);
+                return;
+            }
+            let mut open_later = open_paste.clone();
+            spawn(async move {
+                tokio::time::sleep(std::time::Duration::from_millis(450)).await;
+                let current = *paste_gen.peek() == generation;
+                let fresh = *last_opened.peek() != link;
+                let idle = matches!(*state.peek(), ShareLoad::Idle);
+                if current && fresh && idle && terabox_core::share::ShareRef::parse(&link).is_ok() {
+                    pwd.set(String::new());
+                    pwd_state.set(0);
+                    open_later();
+                }
+            });
+        });
+        // Four digits complete the password: try it without another click.
+        let mut open_pwd = open.clone();
+        use_effect(move || {
+            let typed = pwd.read().trim().len();
+            if typed == 4 && *pwd_state.peek() != 0 && matches!(*state.peek(), ShareLoad::Idle) {
+                open_pwd();
+            }
+        });
+    }
 
     // A link the window did not type — the launcher's `%U`, or one a second activation handed
     // over — is read here, by the same ask the Open button makes. The effect waits for `ops`
@@ -310,6 +355,8 @@ pub fn ShareView() -> Element {
                                     state.set(ShareLoad::Idle);
                                     input.set(String::new());
                                     pwd.set(String::new());
+                                    pwd_state.set(0);
+                                    last_opened.set(String::new());
                                     full_tally.set(None);
                                     counting.set(false);
                                 },
@@ -495,6 +542,7 @@ pub fn ShareView() -> Element {
                     let mut open2 = open.clone();
                     let mut open3 = open.clone();
                     let mut open4 = open.clone();
+                    let pwd_status = pwd_state();
                     rsx! {
                         div { class: "view-body",
                             div { class: "share-hero",
@@ -520,14 +568,24 @@ pub fn ShareView() -> Element {
                                         "Open"
                                     }
                                 }
-                                div { class: "share-input-row u-mt-8",
-                                    div { class: "u-flex-1",
-                                        TextInput {
-                                            value: pwd,
-                                            password: true,
-                                            mono: true,
-                                            placeholder: "Password — only if the link is protected",
-                                            onenter: Callback::new(move |_| open4()),
+                                if pwd_status != 0 {
+                                    div { class: "pwd-block",
+                                        span { class: if pwd_status == 2 { "pwd-msg bad" } else { "pwd-msg" },
+                                            if pwd_status == 2 {
+                                                "Wrong password, try again"
+                                            } else {
+                                                "This link is protected"
+                                            }
+                                        }
+                                        div { class: "pwd-row",
+                                            span { class: "pwd-lock", Icon { name: "lock", size: 16 } }
+                                            TextInput {
+                                                value: pwd,
+                                                password: true,
+                                                mono: true,
+                                                placeholder: "Password",
+                                                onenter: Callback::new(move |_| open4()),
+                                            }
                                         }
                                     }
                                 }
