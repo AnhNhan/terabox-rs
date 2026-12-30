@@ -49,3 +49,7 @@ await client.mv('/Archive/a.txt', '/Archive/a-moved.txt');
 ```
 
 Typed errors reject as `TeraBoxError` with `err.code` matching `terabox-core::error::TeraBoxError::kind()` (`AuthRequired`, `NoSuchPath`, `TargetExists`, `DriveRoot`, `RateLimited`, `ShareExpired`, etc.).
+
+## Disclaimer
+
+Unofficial client — not affiliated with, endorsed by, or sponsored by TeraBox or Flextech, and built against TeraBox's undocumented web API. Provided **"as is"**, without warranty of any kind — **use at your own risk**. The authors assume no responsibility for data loss, rate limits, account restrictions, or Terms of Service consequences. Keep independent backups of important files.

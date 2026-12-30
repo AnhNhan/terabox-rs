@@ -8,6 +8,7 @@ maintainer: "terabox-rs maintainers"
 description: |
   Native Rust client for TeraBox (CLI, JSON, MCP server, and desktop UI).
   Unofficial client; not affiliated with TeraBox or Flextech.
+  Provided as-is without warranty; use at your own risk.
 homepage: https://github.com/AnhNhan/terabox-rs
 license: "MIT OR Apache-2.0"
 

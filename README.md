@@ -3,8 +3,9 @@
 A native Rust client for [TeraBox](https://www.terabox.com/): resolve and download shared links,
 browse your drive, and drive it all from a script or an agent — without the official desktop app.
 
-> **Unofficial.** Not affiliated with, endorsed by, or sponsored by TeraBox or Flextech. Built
-> against TeraBox's undocumented web API; also stated in `terabox --version`.
+> **Unofficial — use at your own risk.** Not affiliated with, endorsed by, or sponsored by TeraBox
+> or Flextech. Built against TeraBox's undocumented web API; also stated in `terabox --version`.
+> See [Disclaimer](#disclaimer) below.
 
 ## Why
 
@@ -255,6 +256,23 @@ NO_COLOR=1 cargo fmt --all --check \
 The renderer stack pins the MSRV at **1.91**; CI proves the build on exactly that floor. The
 desktop face carries one vendored upstream fix (`vendor/blitz-dom`, see its `README.md` and
 `NOTICE`); `crates/terabox-ui/SPEC.md` records the renderer pin and the Dioxus alpha rules.
+
+## Disclaimer
+
+`terabox-rs` is an independent, unofficial client built against TeraBox's undocumented web API and
+is not affiliated with, endorsed by, or sponsored by TeraBox or Flextech.
+
+- **Use at your own risk.** This software is provided **"as is"**, without warranty of any kind,
+  express or implied. The authors and contributors assume no responsibility or liability for any
+  consequences arising from its use.
+- **Account & Terms of Service.** Using an unofficial client — especially automated scripts or
+  high-concurrency transfers — may violate TeraBox's Terms of Service and can trigger captchas,
+  rate limits, temporary lockouts, or account suspension/termination. You are solely responsible
+  for ensuring your usage complies with TeraBox's terms and applicable laws.
+- **Data safety.** Commands such as `put`, `mv`, `del`, `dupes -d`, and `trash delete`/`clear`
+  modify or permanently remove real data in your drive, and downloads write to your local disk.
+  Because the upstream API is undocumented and may change without notice, bugs or API drift could
+  cause unexpected behaviour or data loss. Always keep independent backups of important files.
 
 ## Licence
 

@@ -323,6 +323,28 @@ pub fn SettingsView() -> Element {
                     }
                 }
             }
+
+            div { class: "section-title", "About & Disclaimer" span { class: "section-rule" } }
+            div { class: "card settings-card",
+                div { class: "setting-row",
+                    div { class: "setting-info",
+                        div { class: "setting-label",
+                            "terabox-ui v{env!(\"CARGO_PKG_VERSION\")} · Unofficial client"
+                        }
+                        div { class: "setting-desc",
+                            "Not affiliated with, endorsed by, or sponsored by TeraBox or Flextech. Built against TeraBox's undocumented web API, which may change or break without notice."
+                        }
+                    }
+                }
+                div { class: "setting-row",
+                    div { class: "setting-info",
+                        div { class: "setting-label", "Use at your own risk" }
+                        div { class: "setting-desc",
+                            "Provided \"as is\", without warranty of any kind. The authors accept no responsibility for data loss, rate limits, account restrictions, or Terms of Service consequences. Always keep independent backups of important files."
+                        }
+                    }
+                }
+            }
         }
     }
 }

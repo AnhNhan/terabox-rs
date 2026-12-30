@@ -24,10 +24,10 @@ use terabox_core::share::{ShareEntry, ShareInfo};
 use terabox_core::transfer;
 use terabox_core::wire::redact::mask_identity;
 
-/// The unofficial status, stated where users see it.
+/// The unofficial status and risk notice, stated where users see it.
 const NOTICE: &str = concat!(
     env!("CARGO_PKG_VERSION"),
-    " — unofficial client, not affiliated with TeraBox; built against its undocumented web API"
+    " — unofficial client, not affiliated with TeraBox; built against its undocumented web API; use at your own risk"
 );
 
 #[derive(Parser)]
