@@ -60,6 +60,10 @@ pub enum TeraBoxError {
     ShareExpired,
     #[error("share link was removed")]
     ShareRemoved,
+    /// The server does not recognize the link at all (`errno 105`): a typo, a truncated paste,
+    /// or a made-up code. Split from `ShareRemoved`, which is a real share that went away.
+    #[error("share link is not valid")]
+    ShareLinkInvalid,
     /// The server's share *write* endpoints demand the desktop client's request dressing — the
     /// common params (`clienttype`/`channel`/`version`/`devuid`/`logid`, see
     /// `wire::endpoints::desktop_query`) — and can stack an anti-bot challenge on top. The client
@@ -167,6 +171,7 @@ impl TeraBoxError {
             Self::ShareVerifyRequired => "ShareVerifyRequired",
             Self::ShareExpired => "ShareExpired",
             Self::ShareRemoved => "ShareRemoved",
+            Self::ShareLinkInvalid => "ShareLinkInvalid",
             Self::FileGone => "FileGone",
             Self::NoSuchPath(_) => "NoSuchPath",
             Self::NeedsRecursive(_) => "NeedsRecursive",
@@ -215,6 +220,9 @@ impl TeraBoxError {
                 "the server refused the share save despite the desktop request dressing and the \
                  built-in anti-bot challenge; a workaround is to save the file in the official \
                  app and `terabox get` it from your drive",
+            ),
+            Self::ShareLinkInvalid => Some(
+                "check the link for typos or a cut-off paste, or ask the sharer to send it again",
             ),
             Self::ShareExpired | Self::ShareRemoved => {
                 Some("this link cannot be recovered; ask the sharer for a new one")

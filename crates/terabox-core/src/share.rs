@@ -206,6 +206,7 @@ fn dead_share(value: &Value) -> Option<TeraBoxError> {
     match value.get("errno").and_then(|v| v.as_i64())? {
         -3 | 4 | 116 | 2130 | 2131 => Some(TeraBoxError::ShareRemoved),
         117 | 6020 => Some(TeraBoxError::ShareExpired),
+        105 => Some(TeraBoxError::ShareLinkInvalid),
         _ => None,
     }
 }
@@ -609,6 +610,12 @@ impl Ops {
             .and_then(|v| v.as_i64())
             .filter(|e| *e != 0)
         {
+            // A protected share asked without its unlock ticket answers `errno -9` here (the
+            // same spelling `share/verify` uses for a wrong password), so it is the password
+            // that is missing, not a protocol surprise.
+            if errno == -9 {
+                return Err(TeraBoxError::SharePasswordWrong);
+            }
             return Err(TeraBoxError::Server {
                 errno,
                 message: format!("{}: shorturlinfo refused", share.code),
@@ -1068,6 +1075,10 @@ mod tests {
                 "errno {errno}"
             );
         }
+        assert_eq!(
+            dead_share(&serde_json::json!({"errno": 105})).map(|e| e.kind()),
+            Some("ShareLinkInvalid")
+        );
         for errno in [117, 6020] {
             let value = serde_json::json!({"errno": errno});
             assert_eq!(

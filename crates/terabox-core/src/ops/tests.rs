@@ -1109,6 +1109,30 @@ async fn a_wrong_share_password_names_itself() {
     }
 }
 
+// A protected share opened without a password is refused by `shorturlinfo` itself (`errno -9`),
+// before any verify could run. It must name the missing password, not surface as an
+// unmapped server response.
+#[tokio::test]
+async fn a_protected_share_without_a_password_asks_for_one() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/api/shorturlinfo"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"errno": -9})))
+        .mount(&server)
+        .await;
+    let paths = sandbox("protected-no-pwd");
+    let ops = mocked_ops(&server, &paths).await;
+    let error = ops
+        .share_ls_with_password("https://1024terabox.com/s/1AbCdEf", None, 20, 1, 80)
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), "SharePasswordWrong");
+    cleanup(&paths);
+}
+
 // The image challenge on verify is reported, not answered: v1 has no headless route into
 // `api/getcaptcha?prod=shareverify`, so the run stops at the one call — never a captcha
 // fetch, never a retry loop.
