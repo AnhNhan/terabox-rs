@@ -440,16 +440,16 @@ pub fn ShareView() -> Element {
                                     rsx! {
                                         div { class: "profile-row", key: "{share_id}",
                                             div { class: "ficon folder", Icon { name: "link", size: 16 } }
-                                            div { style: "min-width: 0; flex: 1",
+                                            div { class: "u-grow-min0",
                                                 div { class: "profile-name",
-                                                    span { style: "overflow: hidden; white-space: nowrap", "{title}" }
+                                                    span { class: "u-clip", "{title}" }
                                                     span { class: "{status_cls}", "{status_word}" }
                                                     if let Some(p) = pwd_badge {
                                                         span { class: "badge amber", "pwd: {p}" }
                                                     }
                                                     span { class: "badge", "{exp_word}" }
                                                 }
-                                                div { class: "profile-email", style: "overflow: hidden; white-space: nowrap",
+                                                div { class: "profile-email u-clip",
                                                     "{meta_line}"
                                                 }
                                             }
@@ -504,7 +504,7 @@ pub fn ShareView() -> Element {
                                     "Paste a TeraBox share link to see what's inside — no sign-in needed to look. Any mirror domain, the ?surl= form, or the bare code all work."
                                 }
                                 div { class: "share-input-row",
-                                    div { style: "flex: 1",
+                                    div { class: "u-flex-1",
                                         TextInput {
                                             value: input,
                                             big: true,
@@ -520,8 +520,8 @@ pub fn ShareView() -> Element {
                                         "Open"
                                     }
                                 }
-                                div { class: "share-input-row", style: "margin-top: 8px",
-                                    div { style: "flex: 1",
+                                div { class: "share-input-row u-mt-8",
+                                    div { class: "u-flex-1",
                                         TextInput {
                                             value: pwd,
                                             password: true,
@@ -575,7 +575,7 @@ pub fn ShareView() -> Element {
                     rsx! {
                         div { class: "view-body",
                             div { class: "share-card",
-                                div { class: "ficon folder", style: "width: 44px; height: 44px; min-width: 44px; border-radius: 12px",
+                                div { class: "ficon folder ficon-tile",
                                     Icon { name: "inbox", size: 22 }
                                 }
                                 div { class: "share-card-meta",
@@ -641,7 +641,7 @@ pub fn ShareView() -> Element {
                                 }
                             }
                             div { class: "thead",
-                                span { style: "width: 22px; min-width: 22px" }
+                                span { class: "u-col-22" }
                                 span { class: "c-name", "Name" }
                                 span { class: "c-size", "Size" }
                                 span { class: "c-date", "Modified" }
@@ -818,7 +818,7 @@ fn tree(
                                 Icon { name: caret, size: 14 }
                             }
                         } else {
-                            span { style: "width: 22px; min-width: 22px" }
+                            span { class: "u-col-22" }
                         }
                         span { class: "tree-name",
                             if let Some(uri) = thumb_uri {

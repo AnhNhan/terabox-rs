@@ -1178,3 +1178,6 @@ textarea.input { resize: none; line-height: 1.5; }
 .u-ink-coral { color: var(--coral); display: flex; }
 .u-noshrink { flex-shrink: 0; }
 .u-grow-min0 { min-width: 0; flex: 1; }
+.u-clip { overflow: hidden; white-space: nowrap; }
+.share-input-row.u-mt-8 { margin-top: 8px; }
+.u-col-22 { width: 22px; min-width: 22px; }
