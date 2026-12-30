@@ -461,7 +461,7 @@ textarea.input { resize: none; line-height: 1.5; }
 .c-name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6875rem; padding-right: 0.8750rem; }
 .c-name .nm { flex: 1 1 0; min-width: 0; padding-right: 0.5rem; overflow: hidden; white-space: nowrap; font-size: 0.8438rem; font-weight: 500; }
 .c-size { width: 6.2500rem; min-width: 6.2500rem; text-align: right; font-family: var(--mono); font-size: 0.7500rem; color: var(--muted); }
-.c-date { width: 9.3750rem; min-width: 9.3750rem; text-align: right; font-family: var(--mono); font-size: 0.7188rem; color: var(--faint); }
+.c-date { width: 9.3750rem; min-width: 9.3750rem; text-align: right; font-family: var(--mono); font-size: 0.7188rem; color: var(--faint); transition: opacity 0.13s ease; }
 .c-actions { width: 8.7500rem; min-width: 8.7500rem; display: flex; justify-content: flex-end; gap: 0.2500rem; opacity: 0; transition: opacity 0.13s ease; }
 .row:hover .c-actions { opacity: 1; }
 .row.selected .c-actions { opacity: 1; }
