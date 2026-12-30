@@ -226,6 +226,34 @@ pub(crate) fn window_scale_factor() -> f32 {
     })
 }
 
+pub(crate) type NativeWindow = Arc<dyn dioxus_native::winit::window::Window>;
+
+pub(crate) fn current_window() -> Option<NativeWindow> {
+    try_consume_context::<NativeWindow>()
+}
+
+pub(crate) fn set_window_fullscreen(win: Option<&NativeWindow>, enabled: bool) {
+    if let Some(w) = win {
+        let next = enabled.then_some(dioxus_native::winit::monitor::Fullscreen::Borderless(None));
+        w.set_fullscreen(next);
+    }
+}
+
+pub(crate) fn toggle_window_fullscreen(win: Option<&NativeWindow>) -> bool {
+    if let Some(w) = win {
+        let next = w.fullscreen().is_none();
+        let mode = next.then_some(dioxus_native::winit::monitor::Fullscreen::Borderless(None));
+        w.set_fullscreen(mode);
+        next
+    } else {
+        false
+    }
+}
+
+pub(crate) fn is_window_fullscreen(win: Option<&NativeWindow>) -> bool {
+    win.is_some_and(|w| w.fullscreen().is_some())
+}
+
 pub(crate) fn handle_escape(app: &mut App) {
     app.modal.set(Modal::None);
 }
@@ -281,6 +309,7 @@ pub(crate) fn use_app_state(raw_args: Vec<String>, auto_boot: bool) -> App {
     let cache = use_signal(|| None::<Arc<ListingCache>>);
     let thumbs = use_signal(std::collections::HashMap::<String, String>::new);
     let folder_thumbs = use_signal(std::collections::HashMap::<String, Vec<String>>::new);
+    let os_fullscreen = use_signal(|| is_window_fullscreen(current_window().as_ref()));
     // The drive's forced-refresh flag, consumed by the listing resource: the Refresh action means
     // "ask the drive whatever the store holds", and nothing else may set it.
     let drive_force = use_signal(|| false);
@@ -323,6 +352,7 @@ pub(crate) fn use_app_state(raw_args: Vec<String>, auto_boot: bool) -> App {
             folder_thumbs,
             folder_thumb_inflight: Default::default(),
             recent_renames: Default::default(),
+            os_fullscreen,
             tx,
         };
         if auto_boot {
@@ -358,6 +388,7 @@ fn app() -> Element {
     let app = use_app_state(raw, true);
 
     // Escape closes whatever modal is open; mouse Back/Forward navigate Drive folder history.
+    let win_evt = current_window();
     use_window_event({
         let mut app = app.clone();
         move |event, _| match event {
@@ -372,6 +403,13 @@ fn app() -> Element {
                     && ke.logical_key == WKey::Named(WNamedKey::ArrowLeft) =>
             {
                 app.preview_step(-1);
+            }
+            WindowEvent::KeyboardInput { event: ke, .. }
+                if ke.state == ElementState::Pressed
+                    && ke.logical_key == WKey::Named(WNamedKey::F11) =>
+            {
+                let next = toggle_window_fullscreen(win_evt.as_ref());
+                app.os_fullscreen.set(next);
             }
             WindowEvent::KeyboardInput { event: ke, .. }
                 if ke.state == ElementState::Pressed

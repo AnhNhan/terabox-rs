@@ -573,6 +573,7 @@ pub fn ModalShell(
     title: String,
     #[props(default)] wide: bool,
     #[props(default)] expanded: bool,
+    #[props(default)] chromeless: bool,
     onclose: Callback<()>,
     children: Element,
     footer: Element,
@@ -583,6 +584,7 @@ pub fn ModalShell(
                 class: "modal",
                 class: if wide { "wide" },
                 class: if expanded { "expanded" },
+                class: if chromeless { "chromeless" },
                 onclick: move |evt| evt.stop_propagation(),
                 div { class: "modal-head",
                     div { class: "modal-title", "{title}" }

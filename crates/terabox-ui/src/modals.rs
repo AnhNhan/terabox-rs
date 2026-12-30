@@ -1466,6 +1466,17 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
     let can_next = safe_idx + 1 < total;
     let retain_view = app.prefs.read().preview_retain_view;
     let expanded = app.prefs.read().preview_expanded;
+    let win = use_hook(crate::current_window);
+    let win_drop = win.clone();
+    let win_btn = win.clone();
+    let mut os_fullscreen = app.os_fullscreen;
+    let mut entered_os_fs = use_signal(|| false);
+    use_drop(move || {
+        if *entered_os_fs.peek() {
+            crate::set_window_fullscreen(win_drop.as_ref(), false);
+            os_fullscreen.set(false);
+        }
+    });
 
     let (loaded_dims, loaded_exif): (Option<(u32, u32)>, Option<crate::exif::ExifInfo>) =
         match &*loaded.read() {
@@ -1533,6 +1544,10 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
     } else {
         "Fullscreen"
     };
+    let os_fs_active = os_fullscreen();
+    let os_fs_class = if os_fs_active { "seg on" } else { "seg" };
+    let os_fs_label = if os_fs_active { "Exit F11" } else { "F11" };
+    let app_os_fs = app.clone();
     let full_class = if full_res_pref { "seg on" } else { "seg" };
     let film_class = if show_filmstrip { "seg on" } else { "seg" };
 
@@ -1540,7 +1555,8 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
         ModalShell {
             title: fmt::middle(&name, 56),
             wide: true,
-            expanded: expanded,
+            expanded: expanded || os_fs_active,
+            chromeless: os_fs_active,
             onclose: close(&app),
             footer: rsx! {
                 if total > 1 {
@@ -1675,6 +1691,19 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                     onclick: move |_| app_expand.set_preview_expanded(!expanded),
                     "{expand_label}"
                 }
+                button {
+                    class: "{os_fs_class}",
+                    class: "u-btn-xs",
+                    onclick: move |_| {
+                        let next = crate::toggle_window_fullscreen(win_btn.as_ref());
+                        os_fullscreen.set(next);
+                        entered_os_fs.set(next);
+                        if next && !expanded {
+                            app_os_fs.set_preview_expanded(true);
+                        }
+                    },
+                    "{os_fs_label}"
+                }
             }
             div {
                 class: "{stage_class}",
@@ -1806,8 +1835,9 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                     },
                 }
             }
-            div { class: "preview-dl-slot",
-                if use_full_res && let Some((got, total)) = dl_progress() {
+            if !os_fs_active || (use_full_res && dl_progress().is_some()) {
+                div { class: "preview-dl-slot",
+                    if use_full_res && let Some((got, total)) = dl_progress() {
                     {
                         let (frac, label) = if total > 0 {
                             let pct = ((got as f64 / total as f64) * 100.0).clamp(0.0, 100.0);
@@ -1833,6 +1863,7 @@ fn PreviewModal(items: Vec<crate::state::PreviewItem>, index: usize) -> Element 
                         }
                     }
                 }
+            }
             }
             if show_filmstrip && total > 1 {
                 div { class: "preview-filmstrip",

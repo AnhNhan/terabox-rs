@@ -526,6 +526,8 @@ pub struct App {
     /// Recent accepted renames `(from, to, recorded_at)` so clicks on stale pre-rename rows or
     /// immediate navigation into the renamed target avoid async-rename limbo.
     pub recent_renames: Arc<Mutex<Vec<(String, String, Instant)>>>,
+    /// Whether the native OS window is currently in borderless fullscreen (`F11`).
+    pub os_fullscreen: Signal<bool>,
     pub tx: UnboundedSender<UiEvent>,
 }
 
