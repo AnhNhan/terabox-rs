@@ -613,10 +613,17 @@ impl Ops {
         let value = self.wire().post_form(url, form).await?;
         match value.get("errno").and_then(|v| v.as_i64()) {
             Some(0) | Some(-8) | None => Ok(()),
-            Some(errno) => Err(TeraBoxError::Server {
-                errno,
-                message: format!("{path}: api/create refused"),
-            }),
+            Some(errno) => {
+                let reason = text(&value, &["errmsg", "error_msg", "show_msg", "message"])
+                    .filter(|m| !m.is_empty());
+                let message = match (errno, reason) {
+                    (102, Some(r)) => format!("{path}: {r} (reserved/forbidden path)"),
+                    (102, None) => format!("{path}: path is forbidden or reserved"),
+                    (_, Some(r)) => format!("{path}: {r}"),
+                    (_, None) => format!("{path}: api/create refused"),
+                };
+                Err(TeraBoxError::Server { errno, message })
+            }
         }
     }
 

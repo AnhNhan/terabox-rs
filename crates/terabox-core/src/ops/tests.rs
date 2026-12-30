@@ -3028,6 +3028,52 @@ async fn a_mkdir_of_the_root_is_refused_without_a_single_request() {
     cleanup(&paths);
 }
 
+// Live-confirmed via wire dump: creating `/apps` returns HTTP 200 with errno 102 and
+// `{"errmsg":"param path is forbiden","errno":102}`. Surface the server's `errmsg` instead of
+// hiding it behind a generic `api/create refused`.
+#[tokio::test]
+async fn a_mkdir_refused_with_errno_102_surfaces_the_server_reason() {
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+    let server = MockServer::start().await;
+    mount_absent(&server, "/apps").await;
+    Mock::given(method("GET"))
+        .and(path("/api/list"))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(serde_json::json!({"errno": 0, "list": []})),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/api/create"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "errno": 102,
+            "errmsg": "param path is forbiden"
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let paths = sandbox("mkdir-errno-102");
+    let ops = mocked_ops(&server, &paths).await;
+
+    let error = ops.mkdir(None, "/apps").await.unwrap_err();
+    match error {
+        TeraBoxError::Server { errno, message } => {
+            assert_eq!(errno, 102);
+            assert!(
+                message.contains("param path is forbiden"),
+                "expected server errmsg in {message:?}"
+            );
+            assert!(
+                message.contains("reserved/forbidden path"),
+                "expected reserved/forbidden hint in {message:?}"
+            );
+        }
+        other => panic!("expected Server errno 102, got {other:?}"),
+    }
+    cleanup(&paths);
+}
+
 // The rename wire shape (unconfirmed-live): opera=rename, an OBJECT filelist
 // with exactly the path/newname keys, async=2, and the desktop dressing the delete rides.
 #[tokio::test]
