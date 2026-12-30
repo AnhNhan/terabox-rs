@@ -49,49 +49,96 @@ impl Ops {
             failures: Vec::new(),
         };
         for batch in targets.chunks(DELETE_BATCH) {
-            let value = self.filemanager_delete(batch, &account.devuid).await?;
-            let errno = value.get("errno").and_then(|v| v.as_i64()).unwrap_or(0);
-            if errno == 0 {
-                report.deleted.extend(batch.iter().cloned());
-                continue;
-            }
-            if let Some(rows) = delete_items(&value, batch) {
-                let mut covered = std::collections::HashSet::new();
-                for (path, item_errno) in rows {
-                    covered.insert(path.clone());
-                    if item_errno == 0 {
-                        report.deleted.push(path);
-                    } else {
-                        report.failures.push(Failure {
-                            path,
-                            reason: delete_refusal_reason(item_errno),
-                        });
-                    }
+            // The previous async delete (`async=2`) can still be in flight server-side when the
+            // next chunk fires, answering `errno 111` either top-level or per item inside `info`.
+            // Poll through it with a bounded backoff (2s, 3s, 5s, 5s… up to ~5 minutes total) so
+            // large duplicate cleanups wait for the server queue instead of failing every file
+            // past the first 100.
+            let mut pending: Vec<String> = batch.to_vec();
+            let mut waits = 0u32;
+            loop {
+                let value = self.filemanager_delete(&pending, &account.devuid).await?;
+                let errno = value.get("errno").and_then(|v| v.as_i64()).unwrap_or(0);
+                if errno == 0 {
+                    report.deleted.extend(pending);
+                    break;
                 }
-                // A batch the answer named no row for is still part of the answer: report it
-                // rather than leaving those paths looking deleted.
-                for path in batch {
-                    if !covered.contains(path) {
-                        report.failures.push(Failure {
-                            path: path.clone(),
-                            reason: format!(
-                                "filemanager refused the batch (errno {errno}) and named no row for this path"
-                            ),
-                        });
+                if let Some(rows) = delete_items(&value, &pending) {
+                    let mut covered = std::collections::HashSet::new();
+                    let mut retry = Vec::new();
+                    for (path, item_errno) in rows {
+                        covered.insert(path.clone());
+                        if item_errno == 0 {
+                            report.deleted.push(path);
+                        } else if item_errno == 111 {
+                            retry.push(path);
+                        } else {
+                            report.failures.push(Failure {
+                                path,
+                                reason: delete_refusal_reason(item_errno),
+                            });
+                        }
                     }
+                    // A batch the answer named no row for is still part of the answer: retry it if
+                    // the whole answer was `111`, otherwise report it rather than leaving those
+                    // paths looking deleted.
+                    for path in &pending {
+                        if !covered.contains(path) {
+                            if errno == 111 {
+                                retry.push(path.clone());
+                            } else {
+                                report.failures.push(Failure {
+                                    path: path.clone(),
+                                    reason: format!(
+                                        "filemanager refused the batch (errno {errno}) and named no row for this path"
+                                    ),
+                                });
+                            }
+                        }
+                    }
+                    if !retry.is_empty() {
+                        if waits < 60 {
+                            waits += 1;
+                            let secs = match waits {
+                                1 => 2,
+                                2 => 3,
+                                _ => 5,
+                            };
+                            tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+                            pending = retry;
+                            continue;
+                        }
+                        for path in retry {
+                            report.failures.push(Failure {
+                                path,
+                                reason: delete_refusal_reason(111),
+                            });
+                        }
+                    }
+                    break;
                 }
-                continue;
-            }
-            if targets.len() == 1 {
-                return Err(filemanager_refusal(&value, &batch[0]));
-            }
-            for path in batch {
-                report.failures.push(Failure {
-                    path: path.clone(),
-                    // One truth, two answer shapes: a row reads the same whether the refusal came
-                    // back partial or for the whole batch.
-                    reason: delete_refusal_reason(errno),
-                });
+                if errno == 111 && waits < 60 {
+                    waits += 1;
+                    let secs = match waits {
+                        1 => 2,
+                        2 => 3,
+                        _ => 5,
+                    };
+                    tokio::time::sleep(std::time::Duration::from_secs(secs)).await;
+                    continue;
+                }
+                if targets.len() == 1 {
+                    return Err(filemanager_refusal(&value, &pending[0]));
+                }
+                for path in pending {
+                    report.failures.push(Failure {
+                        path,
+                        // One truth, two answer shapes: a row reads the same whether the refusal
+                        // came back partial or for the whole batch.
+                        reason: delete_refusal_reason(errno),
+                    });
+                }
+                break;
             }
         }
         // A delete invalidates the folder it took a row out of **and** everything the deleted path

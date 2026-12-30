@@ -781,6 +781,8 @@ fn delete_refusal_reason(errno: i64) -> String {
         "the drive holds no such path".to_string()
     } else if errno == -6 {
         "the session expired: run `terabox auth login` again".to_string()
+    } else if errno == 111 {
+        "another file operation is still running (errno 111)".to_string()
     } else {
         format!("filemanager refused (errno {errno})")
     }

@@ -2591,6 +2591,87 @@ async fn a_refused_single_delete_is_an_error_and_a_refused_batch_is_a_report() {
     cleanup(&paths);
 }
 
+// A second `DELETE_BATCH` chunk fired while the first `async=2` delete is still running
+// server-side answers `errno 111`; `Ops::delete` waits it out and retries the batch instead of
+// failing every file past the first 100.
+#[tokio::test]
+async fn a_delete_batch_retries_while_an_async_task_is_running() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_ref = calls.clone();
+    Mock::given(method("POST"))
+        .and(path("/api/filemanager"))
+        .respond_with(move |_req: &Request| {
+            let n = calls_ref.fetch_add(1, Ordering::SeqCst);
+            if n == 1 {
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"errno": 111}))
+            } else {
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"errno": 0, "taskid": n}))
+            }
+        })
+        .mount(&server)
+        .await;
+    let paths = sandbox("delete-retry-111");
+    let ops = mocked_ops(&server, &paths).await;
+
+    let targets: Vec<String> = (0..101).map(|i| format!("/f{i}")).collect();
+    let report = ops.delete(None, &targets).await.expect("delete report");
+    assert!(report.complete(), "failures: {:?}", report.failures);
+    assert_eq!(report.deleted.len(), 101);
+    assert_eq!(calls.load(Ordering::SeqCst), 3);
+    cleanup(&paths);
+}
+
+// Same busy queue, reported per item inside `info` (top-level `errno 12`) rather than as a
+// top-level `111`. Only the busy rows are retried, and the batch completes once they drain.
+#[tokio::test]
+async fn a_delete_batch_retries_per_item_errno_111_rows() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, Request, ResponseTemplate};
+
+    let server = MockServer::start().await;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let calls_ref = calls.clone();
+    Mock::given(method("POST"))
+        .and(path("/api/filemanager"))
+        .respond_with(move |_req: &Request| {
+            let n = calls_ref.fetch_add(1, Ordering::SeqCst);
+            if n == 0 {
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "errno": 12,
+                    "info": [
+                        {"path": "/a", "errno": 0},
+                        {"path": "/b", "errno": 111},
+                    ]
+                }))
+            } else {
+                ResponseTemplate::new(200)
+                    .set_body_json(serde_json::json!({"errno": 0, "taskid": n}))
+            }
+        })
+        .mount(&server)
+        .await;
+    let paths = sandbox("delete-retry-item-111");
+    let ops = mocked_ops(&server, &paths).await;
+
+    let report = ops
+        .delete(None, &["/a".to_string(), "/b".to_string()])
+        .await
+        .expect("delete report");
+    assert!(report.complete(), "failures: {:?}", report.failures);
+    assert_eq!(report.deleted, vec!["/a".to_string(), "/b".to_string()]);
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
+    cleanup(&paths);
+}
+
 // `errno -6` is the service's `user not login`, and the client already knows that: `api/list` and
 // the upload writes both map it to `AuthExpired`. The filemanager refusals did not, so an expired
 // session reached every face as an *unmapped* server answer — no hint, no exit 4, and in the window
